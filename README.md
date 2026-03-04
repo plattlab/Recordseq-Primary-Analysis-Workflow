@@ -11,7 +11,8 @@ This repository provides a Snakemake-based primary analysis workflow for process
 3. [Setup & Usage](#setup--usage)
 4. [Run Results and Diagnostics](#run-results-and-diagnostics)
 5. [Sample Data](#sample-data)
-6. [Citation](#citation)
+6. [Record-seq Data Download](#record-seq-data-download)
+7. [Citation](#citation)
 
 ## Framework Description
 
@@ -163,6 +164,30 @@ Example Record-seq sequencing data to test the pipeline with can be downloaded f
 > **[Record-seq Sample Data](https://placeholder-link.example.com)** *(doi placeholder)*
 
 Download and extract the archive, set `datafolder` in `config/config.yaml` to the extracted directory, and follow the configuration and run instructions above.
+
+## Record-seq Data Download
+
+### Step 1 — Download FASTQs
+
+Use `fasterq-dump` from [SRA Tools](https://github.com/ncbi/sra-tools) to download all samples:
+
+```bash
+fasterq-dump SRR18364655 SRR18364656 SRR18364657 SRR18364658 SRR18364659 SRR18364660 SRR18364661 SRR18364663 SRR18364664 SRR18364665 SRR18364666 SRR18364667 SRR18364668 SRR18364669 SRR18364670 --outdir fastqs/ && gzip fastqs/*.fastq
+```
+
+This downloads all 15 samples and compresses them into `.fastq.gz` files in the `fastqs/` directory.
+
+---
+
+### Step 2 — Create metadata file
+
+```bash
+printf "sample\tgroup\nSRR18364655\tFat\nSRR18364656\tFat\nSRR18364657\tFat\nSRR18364658\tFat\nSRR18364659\tFat\nSRR18364660\tStarch\nSRR18364661\tStarch\nSRR18364663\tStarch\nSRR18364664\tStarch\nSRR18364665\tStarch\nSRR18364666\tChow\nSRR18364667\tChow\nSRR18364668\tChow\nSRR18364669\tChow\nSRR18364670\tChow\n" > metadata.txt
+```
+
+This creates a tab-separated `metadata.txt` with sample IDs and their diet group assignments (Fat, Starch, or Chow).
+
+Users can download the full dataset from the Science paper from SRA (study accession `SRP364805`) in a similar way if desired.
 
 ## Citation
 
