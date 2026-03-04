@@ -1,0 +1,553 @@
+# Tanmay Tanna and Florian Hugi
+# 2026
+# Snakemake workflow for the analysis of Record-seq data
+
+import os
+import logging
+import re
+from collections import defaultdict
+import csv
+import fnmatch
+from snakemake.utils import min_version
+from scripts.utilities import merge_lanes, create_paths
+import shlex
+min_version("6.0")
+
+# Globals ---------------------------------------------------------------------
+
+configfile: "config/config.yaml"
+
+# initialize global values from config file
+EXPERIMENT = config["experimentfolder"]
+DATAPATH = config["datafolder"]
+GENOMEPATH = config["genomepath"]
+SCRIPTPATH = shlex.quote(str(workflow.basedir) + "/scripts")
+GENOME = config["genome"]
+MIN_LEN = config["min_read_length"]
+MAX_LEN = config["max_read_length"]
+DR1 = config["dr1"]
+DR2 = config["dr2"]
+DRFULL = config["drfull"]
+LBC = config["librarybarcode"]
+UMI_L = int(config["umilength"])
+USE_UMI = (config.get("umi", "off") == "on")
+PLASMID = config["plasmid"]
+SKIP_DEDUP = bool(config.get("skip_deduplication", False))
+COUNT_SPACERS = config.get("count_spacer_occurence", "off")
+UMI = config["umi"]
+INFOFILE = config["infofile"]
+MERGE = config["mergelanes"]
+LANE_PATTERN = config.get("lane_pattern", "_LX")
+TU = config["tu"]
+TU_version = config["tu_version"]
+MULTI_SPACER_REQUIRE_LBC = config["multi_spacer_require_LBC"]
+MAX_EXPECTED_SPACERS_PER_READ = int(config["max_expected_spacers_per_read"])
+DEBUG = config["debug"]
+GENOMEFEATURE = config["genomefeature"]
+PLASMIDFEATURE = config["plasmidfeature"]
+GENOMEFEATUREID = config["genomefeatureid"]
+PLASMIDFEATUREID = config["plasmidfeatureid"]
+THRESHOLDS = config.get("thresholds", {})                            
+MIN_RAW_READS = int(THRESHOLDS.get("min_raw_reads", 1000))             
+
+# merge sequencing lanes per sample if requested (time consuming)
+if "on" in MERGE:
+    merge_lanes(DATAPATH, LANE_PATTERN)
+
+# get sample names
+SAMPLES, = glob_wildcards(DATAPATH + "/{sample}.fastq.gz")
+
+# generate output directories and statistics files
+create_paths(EXPERIMENT, UMI)
+
+SPACER_COUNT_TARGETS = []
+if COUNT_SPACERS=="on":
+    SPACER_COUNT_TARGETS = expand(
+        f"{EXPERIMENT}/outputs/spacers/{{sample}}.spacer_counts.tsv.gz",
+        sample=SAMPLES
+    )
+
+SPACER_COUNT_MERGED = (
+    f"{EXPERIMENT}/outputs/spacers/_aggregate/spacer_counts.merged.tsv.gz"
+    if COUNT_SPACERS=="on" else []
+)
+
+# Rules -----------------------------------------------------------------------
+
+localrules: all
+
+rule all:
+    input:
+        expand(DATAPATH + "/{sample}.fastq.gz", sample=SAMPLES),
+        expand(EXPERIMENT + "/intermediates/trimmedFastqs/{sample}.fastq.gz", sample=SAMPLES),
+        expand(EXPERIMENT + "/intermediates/fastas/{sample}.fasta", sample=SAMPLES),
+        expand(EXPERIMENT + "/outputs/spacers/{sample}.all.fasta", sample=SAMPLES),
+        expand(EXPERIMENT + "/outputs/spacers/{sample}.unique.fasta", sample=SAMPLES),
+        SPACER_COUNT_TARGETS,
+        SPACER_COUNT_MERGED,
+        expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES),
+        EXPERIMENT + "/outputs/countsMatrices/genomeCounts.txt",
+
+# Run fastqc and trimmomatic
+
+rule run_fastqc_trimmomatic:
+    input:
+        DATAPATH + "/{sample}.fastq.gz"
+    output:
+        EXPERIMENT + "/intermediates/trimmedFastqs/{sample}.fastq.gz",
+    threads: 4
+    log:
+        EXPERIMENT + "/slurm/{sample}.fastqc_trimmomatic.log"
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=240
+    conda:
+        "envs/fastqc_trimmomatic.yml"
+    envmodules:
+        "stack/2024-06",
+        "gcc/12.2.0",
+        "fastqc/0.12.1",
+        "trimmomatic/0.39"
+    shell:
+        r'''
+        bash {SCRIPTPATH}/fastqc_trimmomatic_postcheck.sh \
+          "{wildcards.sample}" "{input}" "{output}" "{log}" \
+          "{EXPERIMENT}/intermediates/fastqc" \
+          "{EXPERIMENT}/status/{wildcards.sample}/run_fastqc_trimmomatic.tsv" \
+          {threads} {MIN_RAW_READS}
+        '''
+
+# convert fastqs to fasta
+
+rule fastq_to_fasta:
+    input:
+        EXPERIMENT + "/intermediates/trimmedFastqs/{sample}.fastq.gz"
+    output:
+        EXPERIMENT + "/intermediates/fastas/{sample}.fasta"
+    log:
+        EXPERIMENT + "/slurm/{sample}.fastq_to_fasta.log"
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=240
+    conda:
+        "envs/seqtk.yml"   
+    envmodules:
+        "stack/2024-06",
+        "gcc/12.2.0",
+        "seqtk"
+    shell:
+        r'''
+        bash {SCRIPTPATH}/fastq_to_fasta_postcheck.sh \
+          "{wildcards.sample}" "{input}" "{output}" "{log}" \
+          "{EXPERIMENT}/status/{wildcards.sample}/fastq_to_fasta.tsv"
+        '''        
+
+# run spacer extractor 
+
+if USE_UMI:
+    rule spacer_extractor:
+        input:
+            EXPERIMENT + "/intermediates/fastas/{sample}.fasta"
+        output:
+            EXPERIMENT + "/outputs/spacers/{sample}.all.fasta",
+            EXPERIMENT + "/outputs/spacers/{sample}.unique.fasta",
+            umi  = f"{EXPERIMENT}/outputs/spacers/{{sample}}.umi.fasta"
+        log:
+            EXPERIMENT + "/slurm/{sample}.spacerExtractor.log"
+        resources:
+            mem_mb_per_cpu=8192,
+            runtime=1440
+        conda:
+            "envs/spacerExtractor.yml"
+        envmodules:
+            "stack/2024-06",
+            "gcc/12.2.0",
+            "python/3.11.6"
+        shell:
+            r'''
+            bash {SCRIPTPATH}/spacer_extractor_runner.sh \
+              "{wildcards.sample}" \
+              "{input}" \
+              "{EXPERIMENT}/outputs/spacers" \
+              "{wildcards.sample}" \
+              "{EXPERIMENT}/outputs/spacers/{wildcards.sample}.all.fasta" \
+              "{EXPERIMENT}/outputs/spacers/{wildcards.sample}.unique.fasta" \
+              "{log}" \
+              "{EXPERIMENT}/status/{wildcards.sample}/spacer_extractor.tsv" \
+              "{UMI}" {UMI_L} "{LBC}" "{DR1}" "{DR2}" "{DRFULL}" \
+              "{INFOFILE}" "{MULTI_SPACER_REQUIRE_LBC}" "{MAX_EXPECTED_SPACERS_PER_READ}" \
+              "{DEBUG}" "{MIN_LEN}" "{MAX_LEN}"
+            '''
+
+    rule spacer_counts:
+        input:
+            all = EXPERIMENT + "/outputs/spacers/{sample}.all.fasta",
+            umi = EXPERIMENT + "/outputs/spacers/{sample}.umi.fasta"
+        output:
+            tsv = EXPERIMENT + "/outputs/spacers/{sample}.spacer_counts.tsv.gz",
+        log:
+            EXPERIMENT + "/slurm/{sample}.spacerCounts.log"
+        resources:
+            mem_mb_per_cpu = 8000,
+            runtime = 120
+        conda:
+            "envs/spacerExtractor.yml"
+        envmodules:
+            "stack/2024-06",
+            "gcc/12.2.0",
+            "python/3.11.6"
+        shell:
+            r'''
+            bash {SCRIPTPATH}/spacer_counts_runner.sh \
+              "{wildcards.sample}" \
+              "{input.all}" \
+              "{input.umi}" \
+              "{output.tsv}" \
+              "{log}" \
+              "{EXPERIMENT}/status/{wildcards.sample}/spacer_counts.tsv"
+            '''
+
+else:
+    rule spacer_extractor:
+        input:
+            EXPERIMENT + "/intermediates/fastas/{sample}.fasta"
+        output:
+            EXPERIMENT + "/outputs/spacers/{sample}.all.fasta",
+            EXPERIMENT + "/outputs/spacers/{sample}.unique.fasta",
+        log:
+            EXPERIMENT + "/slurm/{sample}.spacerExtractor.log"
+        resources:
+            mem_mb_per_cpu=8192,
+            runtime=1440
+        conda:
+            "envs/spacerExtractor.yml"
+        envmodules:
+            "stack/2024-06",
+            "gcc/12.2.0",
+            "python/3.11.6"
+        shell:
+            r'''
+            bash {SCRIPTPATH}/spacer_extractor_runner.sh \
+              "{wildcards.sample}" \
+              "{input}" \
+              "{EXPERIMENT}/outputs/spacers" \
+              "{wildcards.sample}" \
+              "{EXPERIMENT}/outputs/spacers/{wildcards.sample}.all.fasta" \
+              "{EXPERIMENT}/outputs/spacers/{wildcards.sample}.unique.fasta" \
+              "{log}" \
+              "{EXPERIMENT}/status/{wildcards.sample}/spacer_extractor.tsv" \
+              "{UMI}" {UMI_L} "{LBC}" "{DR1}" "{DR2}" "{DRFULL}" \
+              "{INFOFILE}" "{MULTI_SPACER_REQUIRE_LBC}" "{MAX_EXPECTED_SPACERS_PER_READ}" \
+              "{DEBUG}" "{MIN_LEN}" "{MAX_LEN}"
+            '''
+
+    rule spacer_counts:
+        input:
+            all = EXPERIMENT + "/outputs/spacers/{sample}.all.fasta",
+        output:
+            tsv = EXPERIMENT + "/outputs/spacers/{sample}.spacer_counts.tsv.gz",
+        params:
+            umi = ""  
+        log:
+            EXPERIMENT + "/slurm/{sample}.spacerCounts.log"
+        resources:
+            mem_mb_per_cpu = 8000,
+            runtime = 120
+        conda:
+            "envs/spacerExtractor.yml"
+        envmodules:
+            "stack/2024-06",
+            "gcc/12.2.0",
+            "python/3.11.6"
+        shell:
+            r'''
+            bash {SCRIPTPATH}/spacer_counts_runner.sh \
+              "{wildcards.sample}" \
+              "{input.all}" \
+              "{params.umi}" \
+              "{output.tsv}" \
+              "{log}" \
+              "{EXPERIMENT}/status/{wildcards.sample}/spacer_counts.tsv"
+            '''
+
+# merge spacer count files across samples
+
+rule spacer_counts_merge:
+    input:
+        SPACER_COUNT_TARGETS
+    output:
+        SPACER_COUNT_MERGED
+    log:
+        EXPERIMENT + "/slurm/_aggregate.spacerCountsMerge.log"
+    resources:
+        mem_mb_per_cpu = 2000,
+        runtime = 15
+    conda:
+        "envs/spacerExtractor.yml"
+    envmodules:
+        "stack/2024-06",
+        "gcc/12.2.0",
+        "python/3.11.6"
+    shell:
+        r'''
+        bash {SCRIPTPATH}/spacer_counts_merge_runner.sh \
+          "{output}" \
+          "{log}" \
+          "{EXPERIMENT}/status/_aggregate/spacer_counts_merge.tsv" \
+          {input}
+        '''
+
+# ensure that all files needed for bowtie alignment are present and prepare indices if needed
+
+rule prepare_bowtie_indices:
+    output:
+        genome_ok = f"{GENOMEPATH}/{GENOME}/.bt2_index.ok",
+        combined_ok = expand(f"{GENOMEPATH}/{GENOME}" + ".{pl}/.bt2_index.ok",
+                             pl=PLASMID.split(",")),
+        status_tsv = f"{EXPERIMENT}/status/prepare_bowtie_indices.tsv",
+    log:
+        EXPERIMENT + "/slurm/prepare_bowtie_indices.log"
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=120
+    conda:
+        "envs/bowtie2_samtools.yml"
+    envmodules:
+        "stack/2024-06",
+        "gcc/12.2.0",
+        "python/3.11.6",
+        "bowtie2/2.5.1-u2j3omo"
+    shell:
+        r"""
+        set -euo pipefail
+        mkdir -p "{EXPERIMENT}/status" "{EXPERIMENT}/slurm"
+
+        # --- Build indices (allow failure; we still run diagnosis)
+        set +e
+        python {SCRIPTPATH}/prepare_bowtie_indices.py \
+          --genomePath "{GENOMEPATH}" \
+          --genome "{GENOME}" \
+          --plasmids "{PLASMID}" \
+          --sentinels {output.genome_ok} {output.combined_ok} \
+          > "{log}" 2>&1
+        build_exit=$?
+        set -e
+
+        # --- Prepare a clean TSV (write to tmp, then move atomically)
+        tmp_tsv="{output.status_tsv}.tmp"
+        rm -f "$tmp_tsv" "{output.status_tsv}"
+
+        # --- Diagnose filesystem for presence of .bt2/.bt2l files
+        set +e
+        python {SCRIPTPATH}/bowtie_indices_diagnose_log.py \
+          --genomePath "{GENOMEPATH}" \
+          --genome "{GENOME}" \
+          --plasmids "{PLASMID}" \
+          --status-tsv "$tmp_tsv"
+        diag_exit=$?
+        set -e
+
+        # Ensure TSV exists even if the script somehow produced nothing
+        if [ ! -s "$tmp_tsv" ]; then
+          echo -e "prepare_bowtie_indices\tALL_SAMPLES\tOK\tINFO\tNo issues detected" > "$tmp_tsv"
+        fi
+
+        mv -f "$tmp_tsv" "{output.status_tsv}"
+
+        # --- Fail if builder failed OR diagnosis found HARD failures
+        if [ "$build_exit" -ne 0 ] || [ "$diag_exit" -ne 0 ]; then
+          echo "[prepare_bowtie_indices] build_exit=$build_exit diag_exit=$diag_exit" >> "{log}"
+          exit 1
+        fi
+        """
+
+# run bowtie alignment and get bam files
+
+rule bowtie_alignment:
+    input:
+        SPACER_COUNT_MERGED,
+        idx   = rules.prepare_bowtie_indices.output,
+        fasta = lambda w: (
+            f"{EXPERIMENT}/outputs/spacers/{w.sample}.all.fasta"
+            if SKIP_DEDUP
+            else f"{EXPERIMENT}/outputs/spacers/{w.sample}.unique.fasta"
+        ),
+        
+    output:
+        bam = EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam"
+    log:
+        EXPERIMENT + "/slurm/{sample}.bowtie.log"
+    resources:
+        mem_mb_per_cpu=8192,
+        runtime=1440
+    threads: 4
+    conda:
+        "envs/bowtie2_samtools.yml"
+    envmodules:
+        "stack/2024-06",
+        "gcc/12.2.0",
+        "python/3.11.6",
+        "bowtie2/2.5.1-u2j3omo",
+        "samtools/1.17"
+    params:
+        skip_dedup = SKIP_DEDUP
+    shell:
+        r'''
+        bash {SCRIPTPATH}/bowtie_alignment_runner.sh \
+          "{wildcards.sample}" \
+          "{input.fasta}" \
+          "{EXPERIMENT}" \
+          "{GENOME}" \
+          "{GENOMEPATH}" \
+          "{PLASMID}" \
+          "{threads}" \
+          "{UMI}" \
+          "{DEBUG}" \
+          "{EXPERIMENT}/status/{wildcards.sample}/bowtie_alignment.tsv" \
+          "{log}" \
+          "{SCRIPTPATH}"\
+          "{params.skip_dedup}"
+        '''
+
+# run featurecounts to generate counts matrices
+
+if USE_UMI:
+    rule featurecounts:
+        input:
+            bams = expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES)
+        output:
+            counts = EXPERIMENT + "/outputs/countsMatrices/genomeCounts.txt",
+            umi_counts = EXPERIMENT + "/outputs_umi/countsMatrices/genomeCounts.txt"
+        params:
+            diag_tsv = EXPERIMENT + "/status/_aggregate/featurecounts.tsv"
+        threads: 4
+        conda:
+            "envs/featurecounts.yml"
+        envmodules:
+            "stack/2024-06",
+            "gcc/12.2.0",
+            "python/3.11.6",
+            "subread/2.0.6"
+        log:
+            EXPERIMENT + "/slurm/featurecounts.log"
+        resources:
+            mem_mb_per_cpu=4000,
+            runtime=240
+        shell:
+            r"""
+            set -euo pipefail
+            mkdir -p "{EXPERIMENT}/outputs/countsMatrices" "{EXPERIMENT}/status/_aggregate" "{EXPERIMENT}/slurm"
+
+            # Run wrapper with the CORRECT flags (capture exit so we can still emit TSV)
+            set +e
+            python {SCRIPTPATH}/featurecounts.py \
+              --threads {threads} \
+              --genomePath "{GENOMEPATH}" \
+              --genome "{GENOME}" \
+              --experiment "{EXPERIMENT}" \
+              --scriptPath "{SCRIPTPATH}" \
+              --plasmidList "{PLASMID}" \
+              --umi "{UMI}" \
+              --TU "{TU}" \
+              --TUVersion "{TU_version}" \
+              --genomeFeature "{GENOMEFEATURE}" \
+              --plasmidFeature "{PLASMIDFEATURE}" \
+              --genomeFeatureID "{GENOMEFEATUREID}" \
+              --plasmidFeatureID "{PLASMIDFEATUREID}" \
+              > "{log}" 2>&1
+            fc_exit=$?
+            set -e
+
+            # Emit ONE diagnostic TSV row (side-effect; not deleted on failure)
+            tmp_tsv="{params.diag_tsv}.tmp"
+            rm -f "$tmp_tsv"
+
+            python {SCRIPTPATH}/featurecounts_diagnose_log.py \
+              --log "{log}" \
+              --status-tsv "$tmp_tsv" \
+              --sample "ALL_SAMPLES" || true
+
+            # Fallback if classifier didn’t write anything
+            if [ ! -s "$tmp_tsv" ]; then
+              if [ "$fc_exit" -eq 0 ]; then
+                echo -e "featurecounts\tALL_SAMPLES\tOK\tINFO\tfeatureCounts completed" > "$tmp_tsv"
+              else
+                echo -e "featurecounts\tALL_SAMPLES\tFAIL\tHARD\tWrapper exited with code $fc_exit (see log)" > "$tmp_tsv"
+              fi
+            fi
+
+            mv -f "$tmp_tsv" "{params.diag_tsv}"
+
+            # Propagate wrapper’s exit code; Snakemake will remove only declared outputs (counts) on fail
+            exit "$fc_exit"
+            """
+
+else:
+    rule featurecounts:
+        input:
+            bams = expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES)
+        output:
+            counts = EXPERIMENT + "/outputs/countsMatrices/genomeCounts.txt"
+        params:
+            diag_tsv = EXPERIMENT + "/status/_aggregate/featurecounts.tsv"
+        threads: 4
+        conda:
+            "envs/featurecounts.yml"
+        envmodules:
+            "stack/2024-06",
+            "gcc/12.2.0",
+            "python/3.11.6",
+            "subread/2.0.6"
+        log:
+            EXPERIMENT + "/slurm/featurecounts.log"
+        resources:
+            mem_mb_per_cpu=4000,
+            runtime=240
+        shell:
+            r"""
+            set -euo pipefail
+            mkdir -p "{EXPERIMENT}/outputs/countsMatrices" "{EXPERIMENT}/status/_aggregate" "{EXPERIMENT}/slurm"
+    
+            # Run wrapper with the CORRECT flags (capture exit so we can still emit TSV)
+            set +e
+            python {SCRIPTPATH}/featurecounts.py \
+              --threads {threads} \
+              --genomePath "{GENOMEPATH}" \
+              --genome "{GENOME}" \
+              --experiment "{EXPERIMENT}" \
+              --scriptPath "{SCRIPTPATH}" \
+              --plasmidList "{PLASMID}" \
+              --umi "{UMI}" \
+              --TU "{TU}" \
+              --TUVersion "{TU_version}" \
+              --genomeFeature "{GENOMEFEATURE}" \
+              --plasmidFeature "{PLASMIDFEATURE}" \
+              --genomeFeatureID "{GENOMEFEATUREID}" \
+              --plasmidFeatureID "{PLASMIDFEATUREID}" \
+              > "{log}" 2>&1
+            fc_exit=$?
+            set -e
+    
+            # Emit ONE diagnostic TSV row (side-effect; not deleted on failure)
+            tmp_tsv="{params.diag_tsv}.tmp"
+            rm -f "$tmp_tsv"
+    
+            python "{SCRIPTPATH}/featurecounts_diagnose_log.py" \
+              --log "{log}" \
+              --status-tsv "$tmp_tsv" \
+              --sample "ALL_SAMPLES" || true
+    
+            # Fallback if classifier didn’t write anything
+            if [ ! -s "$tmp_tsv" ]; then
+              if [ "$fc_exit" -eq 0 ]; then
+                echo -e "featurecounts\tALL_SAMPLES\tOK\tINFO\tfeatureCounts completed" > "$tmp_tsv"
+              else
+                echo -e "featurecounts\tALL_SAMPLES\tFAIL\tHARD\tWrapper exited with code $fc_exit (see log)" > "$tmp_tsv"
+              fi
+            fi
+    
+            mv -f "$tmp_tsv" "{params.diag_tsv}"
+    
+            # Propagate wrapper’s exit code; Snakemake will remove only declared outputs (counts) on fail
+            exit "$fc_exit"
+            """

@@ -1,0 +1,9 @@
+##gff-version 3
+##source-version geneious 2019.2.3
+##sequence-region	pFS_1113	1	6620
+pFS_1113	Geneious	region	1	6620	.	+	0	Is_circular=true
+pFS_1113	Geneious	gene	3784	5682	.	+	.	Name=FsRT-Cas1(opt.);gene=FsRT-Cas1(opt.)
+pFS_1113	Geneious	gene	211	1026	.	-	.	Name=kan2;gene=kan2
+pFS_1113	Geneious	gene	5714	5974	.	+	.	Name=FsCas2(opt.);gene=FsCas2(opt.)
+pFS_1113	Geneious	gene	2905	3528	.	+	.	Name=tetR;gene=tetR
+pFS_1113	Geneious	gene	2166	2357	.	-	.	Name=ROP;gene=ROP

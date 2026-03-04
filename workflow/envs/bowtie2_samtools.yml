@@ -1,0 +1,13 @@
+name: bowtie2_samtools
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - python
+  - bowtie2
+  - samtools
+  - pip
+  - pip:
+      - fuzzysearch==0.8.0
+      - pywfa
+      - pandas

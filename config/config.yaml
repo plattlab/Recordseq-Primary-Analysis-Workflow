@@ -1,0 +1,39 @@
+## PATHS AND REFERENCES (all paths should be absolute paths)
+genome: 'U00096.3'  # The genome ID for the reference genome
+plasmid: 'PLASMID'  # The plasmid ID 
+genomepath: 'PATH'  # The file path to the directory containing the reference genome and plasmid files (fasta and gff3)
+experimentfolder: 'PATH'  # The folder path where the processed output will be stored
+datafolder: 'PATH'  # The folder path where the fastq files for the experiment are stored.
+
+### feature counting parameters
+genomefeature: 'gene' # feature to count in the genome gff3 file eg gene, CDS, exon
+genomefeatureid: 'gene' # feature id (last column in the gff3 file) to use for counting eg gene, ID
+plasmidfeature: 'gene' # feature to count in the plasmid gff3 file eg gene, CDS, exon
+plasmidfeatureid: 'gene' # feature id (last column in the gff3 file) to use for counting eg gene, ID
+
+
+## READ ARCHITECTURE
+min_read_length: 20 # minimum read length to consider a read for spacer extraction
+max_read_length: 180 # maximum read length to consider a read for spacer extraction
+dr1: 'GAATTGAAAC'
+dr2: 'GTCGTACTTT'
+drfull: 'GTCGTACTTTACCTAAAAGGAATTGAAAC'
+librarybarcode: 'auto' # set to 'auto' for auto detection or supply the exact LBC sequence, supporting different LBCs for different files
+umi: "off" # set to "on" to use UMIs
+umilength: "10" # length of UMI sequence, only relevant if umi is set to "on"
+max_expected_spacers_per_read: 2 # maximum expected number of spacers per read
+
+## PROCESSING PARAMETERS
+thresholds:
+  min_raw_reads: 1000 
+skip_deduplication: false # set to true to skip spacer deduplication before alignment and feature counting
+count_spacer_occurence: "on" # set to "on" to count how often each spacer occurs
+infofile: "on" # set to "on" to generate an info file for each sample
+mergelanes: "on" # set to "off" to skip lane merging
+lane_pattern: "_LX" # pattern to identify lane information in filenames. 'X' or 'x' is a placeholder for the lane number.
+multi_spacer_require_LBC: "off" # set to "off" to not require LBC presence in reads with multiple spacers
+tu: "on" # set to "off" to skip transcriptional unit based analysis - only works for E. coli U00096.3
+tu_version: "V2" # version of TU reference to use
+# V1: full list of TUs (a gene/operon with N promoters appears N times)
+# V2: collapsed list of TUs (a gene/operon with N promoters appears only once in its longest form) 
+debug: "on" # set to "on" to generate non-LBC, LBC but no spacer and non-aligning spacer files for each sample

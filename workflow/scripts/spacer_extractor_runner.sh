@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# spacer_extractor_runner.sh
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+SAMPLE="$1"
+INFASTA="$2"
+OUTPATH="$3"
+OUTNAME="$4"
+OUT_ALL="$5"
+OUT_UNIQ="$6"
+LOG="$7"
+STATUS_FILE="$8"
+UMI="$9"
+UMI_L="${10}"
+LBC="${11}"
+DR1="${12}"
+DR2="${13}"
+DRFULL="${14}"
+INFOFILE="${15}"
+MULTI_SPACER_REQUIRE_LBC="${16}"
+MAX_EXPECTED_SPACERS_PER_READ="${17}"
+WASTED="${18:-off}"
+MIN_LEN="${19:-20}"
+MAX_LEN="${20:-180}"
+
+mkdir -p "$OUTPATH" "$(dirname "$STATUS_FILE")"
+
+export PYTHONPATH="$HOME/resources/software:${PYTHONPATH:-}"
+python "$SCRIPT_DIR/spacerExtractor.py" \
+  --inFile "$INFASTA" --outPath "$OUTPATH" --outName "$OUTNAME" \
+  --UMI "$UMI" --UMIlength "$UMI_L" --minLength "$MIN_LEN" --maxLength "$MAX_LEN" --wastedReads "$WASTED" \
+  --drOne "$DR1" --drTwo "$DR2" --drFull "$DRFULL" --LBC "$LBC" \
+  --infoFile "$INFOFILE" \
+  --multiSpacerRequireLBC "$MULTI_SPACER_REQUIRE_LBC" --maxExpectedSpacersPerRead "$MAX_EXPECTED_SPACERS_PER_READ" >>"$LOG" 2>&1 || true
+
+write_status() {
+  local status="$1"; local severity="$2"; local reason="$3"
+  printf 'sample\t%s\nrule\t%s\nstatus\t%s\nseverity\t%s\nreason\t%s\ntimestamp\t%s\njob_slurm_id\t%s\n' \
+    "$SAMPLE" "spacer_extractor" "$status" "$severity" "$reason" \
+    "$(date -u +%FT%TZ)" "${SLURM_JOB_ID:-}" >"$STATUS_FILE"
+}
+
+# --- Success criteria
+have_main=0
+[ -e "$OUT_ALL" ] && [ -e "$OUT_UNIQ" ] && have_main=1
+
+if [ "$have_main" -eq 1 ]; then
+  if [ -s "$OUT_UNIQ" ]; then
+    write_status "ok" "" ""
+  else
+    write_status "no_spacer" "soft" "unique.fasta empty"
+  fi
+  exit 0
+fi
+
+# --- Diagnose and fail nicely
+if grep -q "No LBC found" "$LOG"; then
+  : >"$OUT_ALL"; : >"$OUT_UNIQ"
+  write_status "no_lbc" "soft" "auto LBC not found"
+  exit 0
+fi
+
+if ! grep -qm1 '^>' "$INFASTA"; then
+  : >"$OUT_ALL"; : >"$OUT_UNIQ"
+  write_status "empty_fasta" "soft" "no FASTA records"
+  exit 0
+fi
+
+if grep -qiE "permission denied|no space left on device|ioerror|errno" "$LOG"; then
+  write_status "io_write_failed" "hard" "filesystem or permissions"
+else
+  write_status "tool_error" "hard" "tool exited without outputs"
+fi
+exit 1

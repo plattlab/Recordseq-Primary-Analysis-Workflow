@@ -1,0 +1,12 @@
+name: spacerExtractor
+
+channels: [conda-forge, bioconda]
+channel_priority: strict
+dependencies:
+  - python=3.11.6
+  - pip
+  - pip:
+      - fuzzysearch==0.8.0
+      - pywfa
+      - pandas
+

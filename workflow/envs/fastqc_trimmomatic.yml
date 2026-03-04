@@ -1,0 +1,7 @@
+name: fastqc_trimmomatic
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - fastqc
+  - trimmomatic
