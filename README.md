@@ -63,7 +63,9 @@ Open `config/config.yaml` and set the following options:
 
 Your genome directory must contain subdirectories for each reference (genome and plasmids), with each subdirectory and its `.fasta` and `.gff3` files named after the reference.
 
-**TU-based counting** is currently only implemented for *E. coli* U00096.3/NC000913.3. The TU definitions broadly follow EcoCyc nomenclature (https://ecocyc.org/ECOLI/new-image?object=Transcription-Units):
+For *E. coli* MG1655 K-12, we bundle the `U00096.3` reference genome along with two of our published plasmid constructs (`pFS_0453` and `pFS_1113`) in `resources/references`.
+
+**TU-based counting** is currently only implemented for *E. coli* `U00096.3`/`NC000913.3`. The TU definitions broadly follow EcoCyc nomenclature (https://ecocyc.org/ECOLI/new-image?object=Transcription-Units):
 
 - `V1`: full TU list (a gene/operon with N promoters appears N times)
 - `V2`: collapsed TU list (a gene/operon with N promoters appears once in its longest form)
@@ -159,35 +161,116 @@ Update your inputs or configuration as needed, then re-run the pipeline command.
 
 ## Sample Data
 
-Example Record-seq sequencing data to test the pipeline with can be downloaded from:
+This repository provides a small **Record-seq example dataset** you can use to quickly test the primary-analysis pipeline end-to-end.
 
-> **[Record-seq Sample Data](https://placeholder-link.example.com)** *(doi placeholder)*
+**Source study:** Schmidt*, Zimmermann*, Tanna* *et al.* *Science* (2022), DOI: `10.1126/science.abm6038`  
+**What this example contains:** a **subset** of the mouse **dietary intervention** dataset consisting of **day 7** samples from **three diet groups**:
 
-Download and extract the archive, set `datafolder` in `config/config.yaml` to the extracted directory, and follow the configuration and run instructions above.
+- **Chow** (n = 5)
+- **Fat** (n = 5)
+- **Starch** (n = 5)
 
-## Record-seq Data Download
+**Recording construct:** `pFS_0453`  
+The corresponding reference is already bundled with the pipeline under `resources/references/` (no download needed), and the example config is set up for this construct.
 
-### Step 1 — Download FASTQs
+### Quickstart configuration (recommended)
 
-Use `fasterq-dump` from [SRA Tools](https://github.com/ncbi/sra-tools) to download all samples:
+The provided example config (`config/config.yaml`) is already tuned for this dataset. In most cases, you only need to change two fields:
 
-```bash
-fasterq-dump SRR18364655 SRR18364656 SRR18364657 SRR18364658 SRR18364659 SRR18364660 SRR18364661 SRR18364663 SRR18364664 SRR18364665 SRR18364666 SRR18364667 SRR18364668 SRR18364669 SRR18364670 --outdir fastqs/ && gzip fastqs/*.fastq
-```
-
-This downloads all 15 samples and compresses them into `.fastq.gz` files in the `fastqs/` directory.
+- `experimentfolder`: where the pipeline should write outputs
+- `datafolder`: where the input FASTQs live (**set this to the `fastqs/` directory you create below**)
 
 ---
 
-### Step 2 — Create metadata file
+## Record-seq Data Download (example dataset)
+
+The raw reads for the study are available on NCBI SRA (study accession `SRP364805`, BioProject `PRJNA807096`).  
+The commands below download **exactly the 15 runs** used for this example.
+
+### Step 0 — Choose folders and create `fastqs/`
+
+Create a folder where you want the pipeline outputs to live (`experimentfolder`) and a folder where you want the FASTQs to be stored (`datafolder`).
+
+> **Important:** Create a subfolder named `fastqs/` for the downloads, and set `datafolder` **to this `fastqs/` path**.
 
 ```bash
-printf "sample\tgroup\nSRR18364655\tFat\nSRR18364656\tFat\nSRR18364657\tFat\nSRR18364658\tFat\nSRR18364659\tFat\nSRR18364660\tStarch\nSRR18364661\tStarch\nSRR18364663\tStarch\nSRR18364664\tStarch\nSRR18364665\tStarch\nSRR18364666\tChow\nSRR18364667\tChow\nSRR18364668\tChow\nSRR18364669\tChow\nSRR18364670\tChow\n" > metadata.txt
+# EDIT THESE PATHS
+export EXPERIMENTFOLDER="/path/to/your/recordseq_example_run"
+export DATAFOLDER="/path/to/your/recordseq_example_data/fastqs"
+
+mkdir -p "${EXPERIMENTFOLDER}"
+mkdir -p "${DATAFOLDER}"
+````
+
+Now update `config/config.yaml`:
+
+* set `experimentfolder: /path/to/your/recordseq_example_run`
+* set `datafolder: /path/to/your/recordseq_example_data/fastqs`
+
+---
+
+### Step 1 — Download FASTQs
+
+Install `fasterq-dump` via the NCBI SRA Toolkit:
+
+* [https://github.com/ncbi/sra-tools](https://github.com/ncbi/sra-tools)
+
+Then download and gzip the example FASTQs into your `fastqs/` folder:
+
+```bash
+fasterq-dump \
+  SRR18364655 SRR18364656 SRR18364657 SRR18364658 SRR18364659 \
+  SRR18364660 SRR18364661 SRR18364663 SRR18364664 SRR18364665 \
+  SRR18364666 SRR18364667 SRR18364668 SRR18364669 SRR18364670 \
+  --outdir "${DATAFOLDER}" && gzip "${DATAFOLDER}"/*.fastq
 ```
 
-This creates a tab-separated `metadata.txt` with sample IDs and their diet group assignments (Fat, Starch, or Chow).
+This produces `.fastq.gz` files in the directory you set as `datafolder`.
 
-Users can download the full dataset from the Science paper from SRA (study accession `SRP364805`) in a similar way if desired.
+> Note: `fasterq-dump` writes uncompressed FASTQs before gzipping, so make sure you have enough temporary disk space.
+
+---
+
+### Step 2 — Create a metadata file
+
+Create a simple tab-separated metadata file mapping sample IDs to diet groups:
+
+```bash
+cat > "${EXPERIMENTFOLDER}/metadata.txt" << 'EOF'
+sample	group
+SRR18364655	Fat
+SRR18364656	Fat
+SRR18364657	Fat
+SRR18364658	Fat
+SRR18364659	Fat
+SRR18364660	Starch
+SRR18364661	Starch
+SRR18364663	Starch
+SRR18364664	Starch
+SRR18364665	Starch
+SRR18364666	Chow
+SRR18364667	Chow
+SRR18364668	Chow
+SRR18364669	Chow
+SRR18364670	Chow
+EOF
+```
+
+---
+
+### Full dataset (optional)
+
+If you want to download additional samples beyond this example subset, use the same approach with the SRA study accession `SRP364805` and retrieve the run accessions you need.
+
+---
+
+## Next step: Secondary analysis with `recoRdseq`
+
+After the primary analysis finishes, you can perform downstream/secondary analysis with the `recoRdseq` R package:
+
+* [https://github.com/plattlab/recoRdseq](https://github.com/plattlab/recoRdseq)
+
+`recoRdseq` already ships with **count matrices and metadata for this exact example dataset**, and the full downstream analysis workflow is demonstrated in the package vignette. This means you can also explore the secondary analysis **without** rerunning the primary pipeline if you just want to reproduce/inspect the example results.
 
 ## Citation
 

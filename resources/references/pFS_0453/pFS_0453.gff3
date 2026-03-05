@@ -1,0 +1,10 @@
+pFS_0453	Geneious	gene	211	1026	.	-	.	Name=Kan;gene=KanR
+pFS_0453	Geneious	exon	211	1026	.	-	.	Name=Kan;exon_id=KanR
+pFS_0453	Geneious	gene	2166	2357	.	-	.	Name=ROP;gene=ROP
+pFS_0453	Geneious	exon	2166	2357	.	-	.	Name=ROP;exon_id=ROP
+pFS_0453	Geneious	gene	2905	3525	.	+	.	Name=tetR;gene=tetR
+pFS_0453	Geneious	exon	2905	3525	.	+	.	Name=tetR;exon_id=tetR
+pFS_0453	Geneious	gene	3784	5682	.	+	.	Name=FsRT-Cas1(opt.);gene=FsRT-Cas1(opt.)
+pFS_0453	Geneious	exon	3784	5682	.	+	.	Name=FsRT-Cas1(opt.);exon_id=FsRT-Cas1(opt.)
+pFS_0453	Geneious	gene	5714	5974	.	+	.	Name=FsRT-Cas2(opt.);gene=FsRT-Cas2(opt.)
+pFS_0453	Geneious	exon	5714	5974	.	+	.	Name=FsRT-Cas2(opt.);exon_id=FsRT-Cas2(opt.)

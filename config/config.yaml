@@ -1,7 +1,7 @@
 ## PATHS AND REFERENCES (all paths should be absolute paths)
 genome: 'U00096.3'  # The genome ID for the reference genome
-plasmid: 'PLASMID'  # The plasmid ID 
-genomepath: 'PATH'  # The file path to the directory containing the reference genome and plasmid files (fasta and gff3)
+plasmid: 'pFS_0453'  # The plasmid ID 
+genomepath: 'resources/references'  # The file path to the directory containing the reference genome and plasmid files (fasta and gff3)
 experimentfolder: 'PATH'  # The folder path where the processed output will be stored
 datafolder: 'PATH'  # The folder path where the fastq files for the experiment are stored.
 
@@ -15,9 +15,9 @@ plasmidfeatureid: 'gene' # feature id (last column in the gff3 file) to use for 
 ## READ ARCHITECTURE
 min_read_length: 20 # minimum read length to consider a read for spacer extraction
 max_read_length: 180 # maximum read length to consider a read for spacer extraction
-dr1: 'GAATTGAAAC'
-dr2: 'GTCGTACTTT'
-drfull: 'GTCGTACTTTACCTAAAAGGAATTGAAAC'
+dr1: 'GAATTGAAAC' # left flanking sequence of the spacer (DR1)
+dr2: 'GTCGTACTTT' # right flanking sequence of the spacer (DR2)
+drfull: 'GTCGTACTTTACCTAAAAGGAATTGAAAC' 
 librarybarcode: 'auto' # set to 'auto' for auto detection or supply the exact LBC sequence, supporting different LBCs for different files
 umi: "off" # set to "on" to use UMIs
 umilength: "10" # length of UMI sequence, only relevant if umi is set to "on"
