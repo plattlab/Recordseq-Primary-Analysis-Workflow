@@ -268,7 +268,7 @@ If you want to download additional samples beyond this example subset, use the s
 
 After the primary analysis finishes, you can perform downstream/secondary analysis with the `recoRdseq` R package:
 
-* [https://github.com/plattlab/recoRdseq](https://github.com/plattlab/recoRdseq)
+* **[Secondary Analysis Package](https://github.com/plattlab/recoRdseq):**
 
 `recoRdseq` already ships with **count matrices and metadata for this exact example dataset**, and the full downstream analysis workflow is demonstrated in the package vignette. This means you can also explore the secondary analysis **without** rerunning the primary pipeline if you just want to reproduce/inspect the example results.
 
