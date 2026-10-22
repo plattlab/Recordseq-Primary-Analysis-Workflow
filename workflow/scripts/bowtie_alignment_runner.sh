@@ -25,7 +25,12 @@ mkdir -p "$(dirname "$STATUS_TSV")" \
 
 wstatus(){ echo -e "bowtie_alignment\t${SAMPLE}\t$1\t$2\t$3" > "$STATUS_TSV"; }
 
-if [[ -f "$BAM" ]]; then
+# Resume short-circuit. The index matters as much as the BAM here: samtools
+# merge writes the genome BAM partway through bowtie_alignment.py and the index
+# only comes after the plasmid work, so a BAM with no .bai is the wreckage of a
+# crashed run, not a finished sample - and accepting it as "ok" is what made a
+# broken run look complete on every retry.
+if [[ -f "$BAM" && -f "${BAM}.bai" ]]; then
   wstatus "ok" "" ""
   exit 0
 fi
@@ -46,7 +51,14 @@ python "${SCRIPTPATH}/bowtie_alignment.py" \
 rc=$?
 set -e
 
-if [[ -f "$BAM" ]]; then
+# Success needs a zero exit code, not merely the presence of the genome BAM.
+# That file appears at the samtools merge step, so a crash in anything after it
+# - plasmid extraction, indexing, the totalCounts append - still left it on
+# disk, and the old "-f $BAM" test then stamped the sample "ok" and exited 0.
+# That is how samples could report success while dying on a shell syntax
+# error, and why they were missing from summaryStats with no failure recorded
+# anywhere.
+if [[ $rc -eq 0 && -f "$BAM" && -f "${BAM}.bai" ]]; then
   wstatus "ok" "" ""
   exit 0
 fi
@@ -67,6 +79,10 @@ elif [[ ! -s "$MERGED_BAM" ]]; then
   intermediate_reason="missing_or_empty: $(realpath -m "$MERGED_BAM")"
 elif [[ ! -s "$SORTED_BAM" ]]; then
   intermediate_reason="missing_or_empty: $(realpath -m "$SORTED_BAM")"
+elif [[ -f "$BAM" && ! -f "${BAM}.bai" ]]; then
+  intermediate_reason="genome BAM written but never indexed; bowtie_alignment.py died after the merge step (rc=${rc}): $(realpath -m "$BAM")"
+elif [[ -f "$BAM" ]]; then
+  intermediate_reason="genome BAM and index both present but bowtie_alignment.py exited ${rc}; a later step (plasmid extraction, plasmid FASTA or the totalCounts append) failed"
 else
   intermediate_reason="final_bam_not_created_from_sorted_stage"
 fi
