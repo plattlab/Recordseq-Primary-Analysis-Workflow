@@ -5,7 +5,12 @@
 
 import os
 import argparse
-from utilities import find_plasmid_reference, SE_reads_rmdup, execute_command
+from utilities import (
+    find_plasmid_reference,
+    SE_reads_rmdup,
+    execute_command,
+    split_bam_by_reference,
+)
 
 
 def truthy(x: str) -> bool:
@@ -115,29 +120,20 @@ execute_command(
     f"samtools index {experiment}/outputs/alignments/mergedBams/{sample}.bam"
 )
 
-for gnm in genomes:
-    execute_command(
-        f"samtools view {experiment}/outputs/alignments/mergedBams/{sample}.bam {gnm} -b "
-        f"> {experiment}/outputs/alignments/genomeBams/{sample}.{gnm}.bam"
-    )
-
-execute_command(
-    f"samtools merge -o {experiment}/outputs/alignments/genomeBams/{sample}.bam "
-    f" {experiment}/outputs/alignments/genomeBams/{sample}.*.bam"
+split_bam_by_reference(
+    f"{experiment}/outputs/alignments/mergedBams/{sample}.bam",
+    genomes,
+    f"{experiment}/outputs/alignments/genomeBams/{sample}.bam",
+    f"{experiment}/outputs/alignments/genomeBams/{sample}",
 )
-execute_command(f"rm {experiment}/outputs/alignments/genomeBams/{sample}.*.bam")
 
 if plasmid:
-    for pls in plasmids:
-        execute_command(
-            f"samtools view {experiment}/outputs/alignments/mergedBams/{sample}.bam {pls} -b "
-            f">> {experiment}/outputs/alignments/plasmidBams/{sample}.{pls}.bam"
-        )
-    execute_command(
-        f"samtools merge -o {experiment}/outputs/alignments/plasmidBams/{sample}.bam "
-        f" {experiment}/outputs/alignments/plasmidBams/{sample}.*.bam"
+    split_bam_by_reference(
+        f"{experiment}/outputs/alignments/mergedBams/{sample}.bam",
+        plasmids,
+        f"{experiment}/outputs/alignments/plasmidBams/{sample}.bam",
+        f"{experiment}/outputs/alignments/plasmidBams/{sample}",
     )
-    execute_command(f"rm {experiment}/outputs/alignments/plasmidBams/{sample}.*.bam")
     execute_command(
         f"samtools index {experiment}/outputs/alignments/plasmidBams/{sample}.bam"
     )
@@ -225,28 +221,18 @@ if umi == "on":
     execute_command(
         f"samtools index {experiment}/outputs_umi/alignments/mergedBams/{sample}.bam"
     )
-    for gnm in genomes:
-        execute_command(
-            f"samtools view {experiment}/outputs_umi/alignments/mergedBams/{sample}.bam "
-            f"{gnm} -b > {experiment}/outputs_umi/alignments/genomeBams/{sample}.{gnm}.bam"
-        )
-    execute_command(
-        f"samtools merge -o {experiment}/outputs_umi/alignments/genomeBams/{sample}.bam "
-        f" {experiment}/outputs_umi/alignments/genomeBams/{sample}.*.bam"
+    split_bam_by_reference(
+        f"{experiment}/outputs_umi/alignments/mergedBams/{sample}.bam",
+        genomes,
+        f"{experiment}/outputs_umi/alignments/genomeBams/{sample}.bam",
+        f"{experiment}/outputs_umi/alignments/genomeBams/{sample}",
     )
-    execute_command(f"rm {experiment}/outputs_umi/alignments/genomeBams/{sample}.*.bam")
     if plasmid:
-        for pls in plasmids:
-            execute_command(
-                f"samtools view {experiment}/outputs_umi/alignments/mergedBams/{sample}.bam "
-                f"{pls} -b > {experiment}/outputs_umi/alignments/plasmidBams/{sample}.{pls}.bam"
-            )
-        execute_command(
-            f"samtools merge -o {experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam "
-            f" {experiment}/outputs_umi/alignments/plasmidBams/{sample}.*.bam"
-        )
-        execute_command(
-            f"rm {experiment}/outputs_umi/alignments/plasmidBams/{sample}.*.bam"
+        split_bam_by_reference(
+            f"{experiment}/outputs_umi/alignments/mergedBams/{sample}.bam",
+            plasmids,
+            f"{experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam",
+            f"{experiment}/outputs_umi/alignments/plasmidBams/{sample}",
         )
         execute_command(
             f"samtools index {experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam"

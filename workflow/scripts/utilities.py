@@ -1193,3 +1193,60 @@ def execute_command(command):
     Executes a shell command and checks for errors.
     """    
     subprocess.run(command, shell=True, check=True)
+
+
+def execute_command_argv(args):
+    """
+    Executes a command given as an argv list (no shell), and checks for errors.
+
+    Use this instead of execute_command() whenever the command includes a long,
+    variable-length list of arguments (e.g. hundreds/thousands of BAM paths for
+    featureCounts) — execute_command()'s shell=True wraps the whole command as
+    ONE string passed to `/bin/sh -c`, and that single argument is capped at
+    MAX_ARG_STRLEN (128 KiB on Linux) regardless of the much larger aggregate
+    ARG_MAX. Passing argv as a real list keeps each path its own argv entry,
+    avoiding that per-argument cap. (This bit a 938-sample run: the joined BAM
+    list alone was 127,351 bytes, just under the 131,072-byte limit; plasmid
+    BAM lists were larger still and failed outright with "Argument list too
+    long".)
+    """
+    subprocess.run(args, check=True)
+
+
+def sanitize_filename_part(name):
+    """
+    Replaces characters that are unsafe inside a filename with underscores.
+    """
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", name)
+
+
+def split_bam_by_reference(merged_bam, references, out_bam, part_prefix):
+    """
+    Extracts each reference sequence of merged_bam into its own BAM, merges
+    those into out_bam, and deletes the per-reference parts.
+
+    Reference names come from the FASTA headers, so they can contain anything
+    the person who built the reference typed, parentheses included (e.g.
+    'pXYZ_(map)'), and passing those through execute_command()'s shell=True
+    made /bin/sh abort with
+    'Syntax error: "(" unexpected'. check=True then killed the whole alignment
+    script, so every affected sample lost its plasmid BAM, its genome BAM index
+    and its totalCounts row - and because featurecounts.py inner-joins
+    totalCounts into summaryStats, those samples vanished from the results with
+    no error anywhere near the output. Hence argv everywhere here (no shell),
+    and sanitized names for the part files.
+
+    Building the part list explicitly rather than globbing '{sample}.*.bam' also
+    means a leftover part from an earlier crashed run cannot be merged into this
+    run's output.
+    """
+    parts = []
+    for reference in references:
+        part = f"{part_prefix}.{sanitize_filename_part(reference)}.bam"
+        execute_command_argv(
+            ["samtools", "view", "-b", "-o", part, merged_bam, reference]
+        )
+        parts.append(part)
+    execute_command_argv(["samtools", "merge", "-f", "-o", out_bam] + parts)
+    for part in parts:
+        os.remove(part)
