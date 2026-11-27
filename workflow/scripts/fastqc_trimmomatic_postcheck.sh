@@ -39,8 +39,11 @@ elif [ "$RAW_READS" -lt "$MIN_RAW_READS" ]; then
 fi
 
 fastqc -t "$THREADS" "$RAW" --outdir "$FASTQC_DIR" >>"$LOG" 2>&1 || true
+# -phred33: Illumina has written Phred+33 since 2011. Trimmomatic's automatic
+# detection needs some low-quality bases and stops with "Unable to detect
+# quality encoding" on libraries without them.
 rc=0
-trimmomatic SE -threads "$THREADS" "$RAW" "$OUT" \
+trimmomatic SE -threads "$THREADS" -phred33 "$RAW" "$OUT" \
   LEADING:3 TRAILING:3 SLIDINGWINDOW:4:15 MINLEN:75 >>"$LOG" 2>&1 || rc=$?
 
 # Trimmomatic creates the output before it reads anything, so only its exit

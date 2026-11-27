@@ -329,11 +329,9 @@ def negative_control():
     return reads
 
 
-# NextSeq-style binned qualities (Q36 'E', Q32 'A', Q27 '<'), high enough that
-# trimmomatic (SLIDINGWINDOW:4:15) trims nothing. A string of only 'I' would
-# not do: it is valid Phred+33 and Phred+64 alike, and trimmomatic stops with
-# "Unable to detect quality encoding".
-QUALITY = ("EEEEEEAEEEEE<" * 12)[:READ_LEN]
+# NextSeq-style binned qualities (Q36 'E', Q32 'A', Q27 '<', Q21 '6'), high
+# enough that trimmomatic (SLIDINGWINDOW:4:15) trims nothing.
+QUALITY = ("EEEEEEAEEEEE<EEEEEEAEEEE6" * 7)[:READ_LEN]
 
 
 def write_fastq(path, sample, reads, first_index=1):
