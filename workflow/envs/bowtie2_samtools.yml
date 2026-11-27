@@ -6,6 +6,8 @@ channels:
 # Versions match the Euler modules in workflow/Snakefile (envmodules), so
 # --use-conda and --use-envmodules runs use the same tools.
 dependencies:
-  - python=3.11.6
+  # bioconda's bowtie2 2.5.1 is built for Python <= 3.10 only; the scripts this
+  # env runs (alignment, index preparation) use only the standard library.
+  - python=3.10.14
   - bowtie2=2.5.1
   - samtools=1.17
