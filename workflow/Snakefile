@@ -9,7 +9,7 @@ from collections import defaultdict
 import csv
 import fnmatch
 from snakemake.utils import min_version
-from scripts.utilities import find_lane_groups, create_paths
+from scripts.utilities import find_lane_groups, create_paths, on_off as _on_off
 import shlex
 min_version("6.0")
 
@@ -20,15 +20,7 @@ configfile: "config/config.yaml"
 # On/off switches accept "on"/"off" and YAML booleans (unquoted on/off/true/false
 # are read as True/False); anything else is an error instead of a silent default.
 def on_off(key, default=None):
-    value = config.get(key, default) if default is not None else config[key]
-    if isinstance(value, bool):
-        return "on" if value else "off"
-    v = str(value).strip().lower()
-    if v in ("on", "true", "yes", "1"):
-        return "on"
-    if v in ("off", "false", "no", "0"):
-        return "off"
-    raise ValueError(f'config: {key} must be "on" or "off", got {value!r}')
+    return _on_off(config[key] if default is None else config.get(key, default), key)
 
 # initialize global values from config file
 EXPERIMENT = config["experimentfolder"]

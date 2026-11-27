@@ -1039,6 +1039,23 @@ def SE_reads_rmdup(inFile, outFile):
             G.write(L)
 
 
+def on_off(value, key="value"):
+    """
+    Normalises an on/off config switch to "on" or "off". Accepts the strings
+    on/off/true/false/yes/no/1/0 and booleans, which is what YAML makes of
+    unquoted on/off/true/false. Anything else raises instead of silently
+    behaving like one of the two.
+    """
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    v = str(value).strip().lower()
+    if v in ("on", "true", "yes", "1"):
+        return "on"
+    if v in ("off", "false", "no", "0"):
+        return "off"
+    raise ValueError(f'config: {key} must be "on" or "off", got {value!r}')
+
+
 def lane_regex(pattern_str):
     """
     Turns a lane pattern such as "_LX" into a regex; "X" or "x" stands for the
