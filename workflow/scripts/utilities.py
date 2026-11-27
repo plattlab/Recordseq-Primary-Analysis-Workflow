@@ -1191,7 +1191,7 @@ def create_paths(EXPERIMENT, UMI):
             + '"'
             + ">"
             + EXPERIMENT
-            + "/outputs_umi/spacers/umiStats.txt"
+            + "/outputs/spacers/umiStats.txt"
         )
         umiCountStatsheader = str(
             "echo"
@@ -1207,7 +1207,8 @@ def create_paths(EXPERIMENT, UMI):
             + EXPERIMENT
             + "/outputs_umi/countsMatrices/totalCounts.txt"
         )
-        if not os.path.isfile(EXPERIMENT + "/outputs_umi/spacers/umiStats.txt"):
+        # the extractor appends one line per sample to outputs/spacers/umiStats.txt
+        if not os.path.isfile(EXPERIMENT + "/outputs/spacers/umiStats.txt"):
             os.system(umiStatsheader)
 
         if not os.path.isfile(

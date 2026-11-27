@@ -5,6 +5,7 @@
 # Used in rule: bowtie_alignment
 
 import os
+import shutil
 import argparse
 from utilities import (
     find_plasmid_reference,
@@ -203,10 +204,14 @@ os.system(printCounts)
 if umi == "on":
     ensure_umi_dirs(experiment)
 
-    if any("umi" in s for s in os.listdir(experiment + "/outputs/spacers")):
-        execute_command(
-            f"mv {experiment}/outputs/spacers/*umi* {experiment}/outputs_umi/spacers/"
-        )
+    # Copy only this sample's UMI files. Moving outputs/spacers/*umi* (as
+    # before) raced with the other samples' jobs, took their files and the
+    # shared umiStats.txt, and removed the extractor's declared output, so
+    # the next run re-extracted every sample.
+    for suffix in (".umi.fasta", ".umi.info.txt"):
+        src = f"{experiment}/outputs/spacers/{sample}{suffix}"
+        if os.path.exists(src):
+            shutil.copyfile(src, f"{experiment}/outputs_umi/spacers/{sample}{suffix}")
     if plasmid:
         execute_command(
             f"bowtie2 -p {threads} --local -D 20 -R 3 -N 1 -L 20 "
