@@ -400,9 +400,9 @@ class PatternBoundExtractor:
                         self.nonLBCReads += 1
                     return [], False
         else:
-            if self.return_stats:
-                self.multisequenceReads += 1
-
+            # multisequenceReads counts reads with more than one extracted
+            # spacer; it is incremented in extract_sequences. Counting here too
+            # added every read that merely contains a full repeat.
             if LBC_check and not self.keep_multiple_without_LBC:
                 keep_read = self.check_LBC(L)
                 if not keep_read:
@@ -691,7 +691,6 @@ class PatternBoundExtractor:
             self.rawReads = 0
             self.sequenceReads = 0
             self.multisequenceReads = 0
-            self.multisequenceReads = 0
 
         self.nonLBCReads = 0
         self.D = {}
@@ -717,7 +716,7 @@ class PatternBoundExtractor:
         for sq in self.UniqueSpacersUMI:
             for readname in self.UniqueSpacersUMI[sq].values():
                 self.UniqueAcquisitionsUMI += 1
-                if "_1" in readname:
+                if readname.endswith("_1"):  # process_UMI_sequences appends _<n spacers>
                     self.UniqueSingleSequenceUMI += 1
                 else:
                     self.UniqueMultiSequenceUMI += 1
@@ -730,18 +729,17 @@ class PatternBoundExtractor:
                             self.U.write(f"{readname}_spacerPosition_{index}\n{spcr}\n")
 
         if self.output_info_file:
-            for umi, spacers in self.UMISpacers.items():
-                for spcr, count in spacers:
-                    gc_content = (
-                        (Counter(spcr)["G"] + Counter(spcr)["C"]) * 100 / len(spcr)
-                    )
-                    if "_" not in spcr:
-                        self.UGC.write(
-                            f"{spcr}\t{umi}\t{len(spcr)}\t{round(gc_content, 2)}\t{count}\n"
+            # UMISpacers: {umi: {"len_buckets": {length: {"counts": {key: count}}}}};
+            # key is one spacer, or the spacers of a read joined with "_"
+            for umi, umi_obj in self.UMISpacers.items():
+                for bucket in umi_obj["len_buckets"].values():
+                    for spcr, count in bucket["counts"].items():
+                        bases = spcr.replace("_", "")
+                        gc_content = (
+                            (bases.count("G") + bases.count("C")) * 100 / len(bases)
                         )
-                    else:
                         self.UGC.write(
-                            f"{spcr}\t{umi}\t{len(spcr) - 1}\t{round(gc_content, 2)}\t{count}\n"
+                            f"{spcr}\t{umi}\t{len(bases)}\t{round(gc_content, 2)}\t{count}\n"
                         )
 
         if self.return_stats and self.umis_used:
