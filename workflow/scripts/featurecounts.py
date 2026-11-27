@@ -4,20 +4,52 @@
 # It handles UMI-deduplicated and raw reads, as well as TU-based counting if enabled.
 # Used in rules: featurecounts
 
-from utilities import execute_command, find_plasmid_reference
+from utilities import execute_command, execute_command_argv, find_plasmid_reference
 import argparse
 import os
-import fnmatch
+from collections import defaultdict
 import pandas as pd
 
 
-def _strip_from_file(path, *strings):
-    with open(path) as f:
-        content = f.read()
-    for s in strings:
-        content = content.replace(s, "")
-    with open(path, "w") as f:
-        f.write(content)
+def run_featurecounts(annotation, feature, feature_id, bams, out_txt, threads, fraction=False):
+    """
+    Runs featureCounts on `bams` and rewrites `out_txt` without featureCounts'
+    comment line and with sample names as column names.
+
+    The command is an argv list, not a shell string: a shell command is a
+    single argument, capped at 128 KiB on Linux, which the BAM paths of a
+    ~1000-sample run exceed.
+    """
+    cmd = ["featureCounts", "-M", "-O"]
+    if fraction:
+        cmd.append("--fraction")
+    cmd += ["-s", "0", "-T", str(threads), "-t", feature, "-g", feature_id,
+            "-a", annotation, "-o", out_txt]
+    execute_command_argv(cmd + list(bams))
+
+    with open(out_txt) as f:
+        lines = f.readlines()[1:]  # drop the "# Program:featureCounts ..." line
+    columns = lines[0].rstrip("\n").split("\t")
+    columns = columns[:6] + [os.path.basename(c)[: -len(".bam")] for c in columns[6:]]
+    lines[0] = "\t".join(columns) + "\n"
+    with open(out_txt, "w") as f:
+        f.writelines(lines)
+
+
+def sample_bams(folder, required):
+    """
+    BAM paths of this run's samples in `folder`, in sample order. Listing the
+    folder instead would also count BAMs of samples that are no longer part
+    of the run and leftovers of crashed runs.
+    """
+    bams = [os.path.join(folder, f"{s}.bam") for s in samples]
+    missing = [b for b in bams if not os.path.exists(b)]
+    if missing and required:
+        raise SystemExit("BAM files missing: " + ", ".join(missing))
+    for b in missing:
+        print(f"Warning: {b} not found; that sample is left out of this matrix.")
+    return [b for b in bams if os.path.exists(b)]
+
 
 parser = argparse.ArgumentParser(description="Process some inputs.")
 
@@ -45,6 +77,12 @@ parser.add_argument(
     "--plasmidFeatureID", type=str, help="ID of feature to count in plasmid GFF3 file"
 )
 
+parser.add_argument(
+    "--samplesFile",
+    type=str,
+    required=True,
+    help="file with the names of this run's samples, one per line",
+)
 args = parser.parse_args()
 
 threads = args.threads
@@ -60,6 +98,8 @@ genomeFeature = args.genomeFeature
 plasmidFeature = args.plasmidFeature
 genomeFeatureID = args.genomeFeatureID
 plasmidFeatureID = args.plasmidFeatureID
+with open(args.samplesFile) as f:
+    samples = [line.strip() for line in f if line.strip()]
 
 if TU == "on":
     if not os.path.exists(
@@ -70,57 +110,21 @@ if TU == "on":
         )
         TU = "off"
 
-uniquegenomebams = " ".join(
-    [
-        experiment + "/outputs/alignments/genomeBams/" + f
-        for f in os.listdir(experiment + "/outputs/alignments/genomeBams")
-        if fnmatch.fnmatch(f, "*.bam")
-    ]
-)
+uniquegenomebams = sample_bams(experiment + "/outputs/alignments/genomeBams", required=True)
 
 if "on" in umi:
-    umigenomebams = " ".join(
-        [
-            experiment + "/outputs_umi/alignments/genomeBams/" + f
-            for f in os.listdir(experiment + "/outputs_umi/alignments/genomeBams")
-            if fnmatch.fnmatch(f, "*.bam")
-        ]
-    )
+    umigenomebams = sample_bams(experiment + "/outputs_umi/alignments/genomeBams", required=False)
 
-    execute_command(
-        f"featureCounts -M -O -s 0 -T {threads} -t {genomeFeature} "
-        f"-g {genomeFeatureID} -a {genomepath}/{genome}/{genome}.gff3 "
-        f"-o {experiment}/outputs_umi/countsMatrices/genomeCounts.txt {umigenomebams}"
-    )
-
-    execute_command(
-        f"tail -n +2 {experiment}/outputs_umi/countsMatrices/genomeCounts.txt > \
-                    {experiment}/outputs_umi/countsMatrices/genomeCounts.tmp.txt && \
-                    mv {experiment}/outputs_umi/countsMatrices/genomeCounts.tmp.txt  \
-                    {experiment}/outputs_umi/countsMatrices/genomeCounts.txt"
-    )
-    _strip_from_file(
-        f"{experiment}/outputs_umi/countsMatrices/genomeCounts.txt",
-        experiment + "/outputs_umi/alignments/genomeBams/",
-        ".bam",
+    run_featurecounts(
+        f"{genomepath}/{genome}/{genome}.gff3", genomeFeature, genomeFeatureID,
+        umigenomebams, f"{experiment}/outputs_umi/countsMatrices/genomeCounts.txt", threads,
     )
 
     if TU == "on":
-        execute_command(
-            f"featureCounts -M -O --fraction -s 0 -T {threads} -t TU -g ID \
-                        -a {genomepath}/{genome}/{genome}_{TUVersion}_TU.gff3 \
-                        -o {experiment}/outputs_umi/countsMatrices/genomeCounts_TU.txt {umigenomebams}"
-        )
-        execute_command(
-            f"tail -n +2 {experiment}/outputs_umi/countsMatrices/genomeCounts_TU.txt > \
-                        {experiment}/outputs_umi/countsMatrices/genomeCounts_TU.tmp.txt && \
-                        mv {experiment}/outputs_umi/countsMatrices/genomeCounts_TU.tmp.txt \
-                        {experiment}/outputs_umi/countsMatrices/genomeCounts_TU.txt"
-        )
-        _strip_from_file(
-            f"{experiment}/outputs_umi/countsMatrices/genomeCounts_TU.txt",
-            experiment + "/outputs_umi/alignments/genomeBams/",
-            ".bam",
+        run_featurecounts(
+            f"{genomepath}/{genome}/{genome}_{TUVersion}_TU.gff3", "TU", "ID",
+            umigenomebams, f"{experiment}/outputs_umi/countsMatrices/genomeCounts_TU.txt", threads,
+            fraction=True,
         )
 
 if os.path.exists(experiment + "/outputs/spacers/contaminationStats.txt"):
@@ -132,17 +136,13 @@ if os.path.exists(experiment + "/outputs/spacers/summaryStats.txt"):
     ss = pd.read_csv(experiment + "/outputs/spacers/summaryStats.txt", sep="\t")
     tc = pd.read_csv(experiment + "/outputs/countsMatrices/totalCounts.txt", sep="\t")
     output_file = experiment + "/outputs/countsMatrices/summaryStats.txt"
-tempuniqueplasmidbams = [
-    f
-    for f in os.listdir(experiment + "/outputs/alignments/plasmidBams")
-    if fnmatch.fnmatch(f, "*.bam")
-]
+tempuniqueplasmidbams = sample_bams(experiment + "/outputs/alignments/plasmidBams", required=False)
 
 if not tempuniqueplasmidbams:
     for dir_name in os.listdir(experiment + "/outputs/alignments"):
         if "plasmid" in dir_name:
             dir_path = os.path.join(experiment + "/outputs/alignments", dir_name)
-            if os.path.isdir(dir_path):
+            if os.path.isdir(dir_path) and not os.listdir(dir_path):
                 os.rmdir(dir_path)
 
     tc = tc.loc[:, ~tc.columns.str.contains("plasmidCounts")]
@@ -165,75 +165,29 @@ if tempuniqueplasmidbams:
             os.remove(experiment + "/outputs/spacers/summaryStats.txt")
             os.remove(experiment + "/outputs/countsMatrices/totalCounts.txt")
 
-    uniqueplasmidbams = dict()
+    # group BAMs by the plasmid reference each sample was aligned to
+    uniqueplasmidbams = defaultdict(list)
+    for bam in tempuniqueplasmidbams:
+        sample = os.path.basename(bam)[: -len(".bam")]
+        uniqueplasmidbams[find_plasmid_reference(plasmids, sample, genomepath)].append(bam)
+
+    umiplasmidbams = defaultdict(list)
     if "on" in umi:
-        tempumiplasmidbams = [
-            f
-            for f in os.listdir(experiment + "/outputs_umi/alignments/plasmidBams")
-            if fnmatch.fnmatch(f, "*.bam")
-        ]
-        umiplasmidbams = dict()
+        for bam in sample_bams(experiment + "/outputs_umi/alignments/plasmidBams", required=False):
+            sample = os.path.basename(bam)[: -len(".bam")]
+            umiplasmidbams[find_plasmid_reference(plasmids, sample, genomepath)].append(bam)
 
-    for bamfile in tempuniqueplasmidbams:
-        plasmid = find_plasmid_reference(plasmids, bamfile, genomepath)
-        if plasmid not in uniqueplasmidbams:
-            uniqueplasmidbams[plasmid] = [
-                experiment + "/outputs/alignments/plasmidBams/" + bamfile
-            ]
-        else:
-            uniqueplasmidbams[plasmid].append(
-                experiment + "/outputs/alignments/plasmidBams/" + bamfile
-            )
+    for plasmid, bams in uniqueplasmidbams.items():
+        run_featurecounts(
+            f"{genomepath}/{plasmid}/{plasmid}.gff3", plasmidFeature, plasmidFeatureID,
+            bams, f"{experiment}/outputs/countsMatrices/{plasmid}.txt", threads,
+        )
 
-        if "on" in umi:
-            for bamfile in tempumiplasmidbams:
-                plasmid = find_plasmid_reference(plasmids, bamfile, genomepath)
-                if plasmid not in umiplasmidbams:
-                    umiplasmidbams[plasmid] = [
-                        experiment + "/outputs_umi/alignments/plasmidBams/" + bamfile
-                    ]
-                else:
-                    umiplasmidbams[plasmid].append(
-                        experiment + "/outputs_umi/alignments/plasmidBams/" + bamfile
-                    )
-
-    for plasmid in uniqueplasmidbams:
-        plasmidbams = " ".join(uniqueplasmidbams[plasmid])
-        execute_command(
-            f"featureCounts -M -O -s 0 -T {threads} -t {plasmidFeature} -g {plasmidFeatureID} \
-                        -a {genomepath}/{plasmid}/{plasmid}.gff3 \
-                        -o {experiment}/outputs/countsMatrices/{plasmid}.txt {plasmidbams}"
+    for plasmid, bams in umiplasmidbams.items():
+        run_featurecounts(
+            f"{genomepath}/{plasmid}/{plasmid}.gff3", plasmidFeature, plasmidFeatureID,
+            bams, f"{experiment}/outputs_umi/countsMatrices/{plasmid}.txt", threads,
         )
-        execute_command(
-            f"tail -n +2 {experiment}/outputs/countsMatrices/{plasmid}.txt > \
-                        {experiment}/outputs/countsMatrices/{plasmid}.tmp.txt && \
-                        mv {experiment}/outputs/countsMatrices/{plasmid}.tmp.txt  \
-                        {experiment}/outputs/countsMatrices/{plasmid}.txt"
-        )
-        _strip_from_file(
-            f"{experiment}/outputs/countsMatrices/{plasmid}.txt",
-            experiment + "/outputs/alignments/plasmidBams/",
-            ".bam",
-        )
-    if "on" in umi:
-        for plasmid in umiplasmidbams:
-            plasmidbams_umi = " ".join(umiplasmidbams[plasmid])
-            execute_command(
-                f"featureCounts -M -O -s 0 -T {threads} -t {plasmidFeature} -g {plasmidFeatureID} \
-                            -a {genomepath}/{plasmid}/{plasmid}.gff3 \
-                            -o {experiment}/outputs_umi/countsMatrices/{plasmid}.txt {plasmidbams_umi}"
-            )
-            execute_command(
-                f"tail -n +2 {experiment}/outputs_umi/countsMatrices/{plasmid}.txt > \
-                            {experiment}/outputs_umi/countsMatrices/{plasmid}.tmp.txt && \
-                            mv {experiment}/outputs_umi/countsMatrices/{plasmid}.tmp.txt  \
-                            {experiment}/outputs_umi/countsMatrices/{plasmid}.txt"
-            )
-            _strip_from_file(
-                f"{experiment}/outputs_umi/countsMatrices/{plasmid}.txt",
-                experiment + "/outputs_umi/alignments/plasmidBams/",
-                ".bam",
-            )
 
 execute_command(
     f"awk '!a[$0]++' {output_file} > {experiment}/outputs/countsMatrices/summaryStats.tmp.txt && \
@@ -241,37 +195,13 @@ execute_command(
 )
 
 if TU == "on":
-    execute_command(
-        f"featureCounts -M -O --fraction -s 0 -T {threads} -t TU -g ID \
-                    -a {genomepath}/{genome}/{genome}_{TUVersion}_TU.gff3 \
-                    -o {experiment}/outputs/countsMatrices/genomeCounts_TU.txt {uniquegenomebams}"
-    )
-    execute_command(
-        f"tail -n +2 {experiment}/outputs/countsMatrices/genomeCounts_TU.txt > \
-                    {experiment}/outputs/countsMatrices/genomeCounts_TU.tmp.txt && \
-                    mv {experiment}/outputs/countsMatrices/genomeCounts_TU.tmp.txt \
-                    {experiment}/outputs/countsMatrices/genomeCounts_TU.txt"
-    )
-    _strip_from_file(
-        f"{experiment}/outputs/countsMatrices/genomeCounts_TU.txt",
-        experiment + "/outputs/alignments/genomeBams/",
-        ".bam",
+    run_featurecounts(
+        f"{genomepath}/{genome}/{genome}_{TUVersion}_TU.gff3", "TU", "ID",
+        uniquegenomebams, f"{experiment}/outputs/countsMatrices/genomeCounts_TU.txt", threads,
+        fraction=True,
     )
 
-
-execute_command(
-    f"featureCounts -M -O -s 0 -T {threads} -t {genomeFeature} -g {genomeFeatureID}  \
-                -a {genomepath}/{genome}/{genome}.gff3 \
-                -o {experiment}/outputs/countsMatrices/genomeCounts.txt {uniquegenomebams}"
-)
-execute_command(
-    f"tail -n +2 {experiment}/outputs/countsMatrices/genomeCounts.txt > \
-                {experiment}/outputs/countsMatrices/genomeCounts.tmp.txt && \
-                mv {experiment}/outputs/countsMatrices/genomeCounts.tmp.txt  \
-                {experiment}/outputs/countsMatrices/genomeCounts.txt"
-)
-_strip_from_file(
-    f"{experiment}/outputs/countsMatrices/genomeCounts.txt",
-    experiment + "/outputs/alignments/genomeBams/",
-    ".bam",
+run_featurecounts(
+    f"{genomepath}/{genome}/{genome}.gff3", genomeFeature, genomeFeatureID,
+    uniquegenomebams, f"{experiment}/outputs/countsMatrices/genomeCounts.txt", threads,
 )

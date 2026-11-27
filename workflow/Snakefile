@@ -84,7 +84,7 @@ SPACER_COUNT_MERGED = (
 
 # Rules -----------------------------------------------------------------------
 
-localrules: all
+localrules: all, sample_list
 
 rule all:
     input:
@@ -321,6 +321,18 @@ rule spacer_counts_merge:
           {input}
         '''
 
+# list this run's samples for featureCounts (a file, so the list is not limited
+# by the length of a shell command); re-written when the sample set changes
+
+rule sample_list:
+    output:
+        EXPERIMENT + "/intermediates/samples.txt"
+    params:
+        samples = SAMPLES
+    run:
+        with open(output[0], "w") as fh:
+            fh.write("".join(s + "\n" for s in params.samples))
+
 # ensure that all files needed for bowtie alignment are present and prepare indices if needed
 
 rule prepare_bowtie_indices:
@@ -438,7 +450,8 @@ rule bowtie_alignment:
 if USE_UMI:
     rule featurecounts:
         input:
-            bams = expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES)
+            bams = expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES),
+            samples = EXPERIMENT + "/intermediates/samples.txt"
         output:
             counts = EXPERIMENT + "/outputs/countsMatrices/genomeCounts.txt",
             umi_counts = EXPERIMENT + "/outputs_umi/countsMatrices/genomeCounts.txt"
@@ -478,6 +491,7 @@ if USE_UMI:
               --plasmidFeature "{PLASMIDFEATURE}" \
               --genomeFeatureID "{GENOMEFEATUREID}" \
               --plasmidFeatureID "{PLASMIDFEATUREID}" \
+              --samplesFile "{input.samples}" \
               > "{log}" 2>&1
             fc_exit=$?
             set -e
@@ -509,7 +523,8 @@ if USE_UMI:
 else:
     rule featurecounts:
         input:
-            bams = expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES)
+            bams = expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES),
+            samples = EXPERIMENT + "/intermediates/samples.txt"
         output:
             counts = EXPERIMENT + "/outputs/countsMatrices/genomeCounts.txt"
         params:
@@ -548,6 +563,7 @@ else:
               --plasmidFeature "{PLASMIDFEATURE}" \
               --genomeFeatureID "{GENOMEFEATUREID}" \
               --plasmidFeatureID "{PLASMIDFEATUREID}" \
+              --samplesFile "{input.samples}" \
               > "{log}" 2>&1
             fc_exit=$?
             set -e
