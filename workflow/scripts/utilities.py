@@ -1024,39 +1024,61 @@ def SE_reads_rmdup(inFile, outFile):
             G.write(L)
 
 
-def merge_lanes(DATAPATH, pattern_str):
+def lane_regex(pattern_str):
     """
-    Merges FASTQ files from different lanes based on a sample prefix and lane pattern.
-    """    
-  
-    regex_pattern = pattern_str.replace("X", r"\d")
+    Turns a lane pattern such as "_LX" into a regex; "X" or "x" stands for the
+    lane number ("_L001" and "_L1" both match "_LX").
+    """
+    return re.compile(
+        "".join(r"\d+" if c in "Xx" else re.escape(c) for c in pattern_str)
+    )
 
-    all_files = [f for f in os.listdir(DATAPATH) if f.endswith(".fastq.gz")]
 
-    sample_prefixes = set()
-    for f in all_files:
-        match = re.search(regex_pattern, f)
-        if match:
-            prefix = f[: match.start()]
-            sample_prefixes.add(prefix)
+def find_lane_groups(DATAPATH, pattern_str):
+    """
+    Finds the per-lane FASTQ files in DATAPATH that belong to the same sample.
 
-    if not sample_prefixes:
-        print("No files matching the pattern were found.")
-        return
+    Returns {sample: [lane files, sorted]} for every sample with two or more
+    lane files. The sample name is the file name up to the last lane token,
+    e.g. "Name_S1_L001_R1_001.fastq.gz" and "Name_S1_L002_R1_001.fastq.gz"
+    become sample "Name_S1". Files are grouped by the exact name before and
+    after the lane token, so "S1_L001" and "S10_L001" stay apart and R1 and R2
+    files are never put together.
 
-    for prefix in sample_prefixes:
-        matching_files = [
-            os.path.join(DATAPATH, f)
-            for f in all_files
-            if f.startswith(prefix) and re.search(regex_pattern, f)
-        ]
+    Nothing is written or deleted; the Snakefile merges each group in the
+    merge_lanes rule.
+    """
+    regex = lane_regex(pattern_str)
+    groups = defaultdict(list)  # (prefix, suffix) -> files
 
-        if len(matching_files) > 1:
-            merged_string = " ".join(matching_files)
-            output_file = os.path.join(DATAPATH, f"{prefix}.fastq.gz")
+    for f in sorted(os.listdir(DATAPATH)):
+        if not f.endswith(".fastq.gz"):
+            continue
+        matches = list(regex.finditer(f[: -len(".fastq.gz")]))
+        if not matches:
+            continue
+        m = matches[-1]
+        groups[(f[: m.start()], f[m.end() :])].append(os.path.join(DATAPATH, f))
 
-            cmd = f"cat {merged_string} > {output_file} && rm {merged_string}"
-            os.system(cmd)
+    lane_groups = {}
+    for (prefix, suffix), files in groups.items():
+        if len(files) < 2:
+            continue  # a single lane file is used as it is, under its own name
+        if prefix in lane_groups:
+            raise ValueError(
+                f"Lane files of sample '{prefix}' differ after the lane token "
+                f"(e.g. '{suffix}'); this happens when R1 and R2 files are both "
+                f"in datafolder. The pipeline uses single-end reads: move the "
+                f"other files out of {DATAPATH} or set mergelanes to \"off\"."
+            )
+        if os.path.exists(os.path.join(DATAPATH, prefix + ".fastq.gz")):
+            raise ValueError(
+                f"{DATAPATH} contains both {prefix}.fastq.gz and per-lane files "
+                f"for it ({os.path.basename(files[0])}, ...). Remove one of them."
+            )
+        lane_groups[prefix] = files
+
+    return lane_groups
 
 
 def create_paths(EXPERIMENT, UMI):
