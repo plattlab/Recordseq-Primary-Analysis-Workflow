@@ -12,6 +12,7 @@ from utilities import (
     SE_reads_rmdup,
     execute_command,
     split_bam_by_reference,
+    bam_to_fasta,
 )
 
 
@@ -157,37 +158,21 @@ if plasmid:
         f"samtools index {experiment}/outputs/alignments/plasmidBams/{sample}.bam"
     )
 
-    execute_command(
-        f"samtools fasta {experiment}/outputs/alignments/plasmidBams/{sample}.bam "
-        f"-0 {experiment}/outputs/alignments/plasmidFastas/{sample}.fasta"
+    plasmidCounts = bam_to_fasta(
+        f"{experiment}/outputs/alignments/plasmidBams/{sample}.bam",
+        f"{experiment}/outputs/alignments/plasmidFastas/{sample}.fasta",
     )
 
 execute_command(
     f"samtools index {experiment}/outputs/alignments/genomeBams/{sample}.bam"
 )
 
-execute_command(
-    f"samtools fasta {experiment}/outputs/alignments/genomeBams/{sample}.bam "
-    f"-0 {experiment}/outputs/alignments/genomeFastas/{sample}.fasta"
+genomeCounts = bam_to_fasta(
+    f"{experiment}/outputs/alignments/genomeBams/{sample}.bam",
+    f"{experiment}/outputs/alignments/genomeFastas/{sample}.fasta",
 )
-
-genomeFastaFile = experiment + "/outputs/alignments/genomeFastas/" + sample + ".fasta"
-genomeCounts = 0
-f = open(genomeFastaFile)
-for line in f:
-    if line.startswith(">"):
-        genomeCounts += 1
-f.close()
-plasmidCounts = 0
-if plasmid:
-    plasmidFastaFile = (
-        experiment + "/outputs/alignments/plasmidFastas/" + sample + ".fasta"
-    )
-    f = open(plasmidFastaFile)
-    for line in f:
-        if line.startswith(">"):
-            plasmidCounts += 1
-    f.close()
+if not plasmid:
+    plasmidCounts = 0
 printCounts = (
     "printf "
     + str(sample)
@@ -273,33 +258,21 @@ if umi == "on":
             f"samtools index {experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam"
         )
 
-        execute_command(
-            f"samtools fasta {experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam "
-            f"-0 {experiment}/outputs_umi/alignments/plasmidFastas/{sample}.fasta"
+        plasmidCounts = bam_to_fasta(
+            f"{experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam",
+            f"{experiment}/outputs_umi/alignments/plasmidFastas/{sample}.fasta",
         )
 
     execute_command(
         f"samtools index {experiment}/outputs_umi/alignments/genomeBams/{sample}.bam"
     )
 
-    execute_command(
-        f"samtools fasta {experiment}/outputs_umi/alignments/genomeBams/{sample}.bam "
-        f"-0 {experiment}/outputs_umi/alignments/genomeFastas/{sample}.fasta"
+    genomeCounts = bam_to_fasta(
+        f"{experiment}/outputs_umi/alignments/genomeBams/{sample}.bam",
+        f"{experiment}/outputs_umi/alignments/genomeFastas/{sample}.fasta",
     )
-
-    genomeFastaFile = (
-        experiment + "/outputs_umi/alignments/genomeFastas/" + sample + ".fasta"
-    )
-    with open(genomeFastaFile) as f:
-        genomeCounts = sum(1 for line in f if line.startswith(">"))
-
-    plasmidCounts = 0
-    if plasmid:
-        plasmidFastaFile = (
-            experiment + "/outputs_umi/alignments/plasmidFastas/" + sample + ".fasta"
-        )
-        with open(plasmidFastaFile) as f:
-            plasmidCounts = sum(1 for line in f if line.startswith(">"))
+    if not plasmid:
+        plasmidCounts = 0
 
     printCounts = f"printf '{sample}\t{genomeCounts}\t{plasmidCounts}\n' >> {experiment}/outputs_umi/countsMatrices/totalCounts.txt"
     os.system(printCounts)

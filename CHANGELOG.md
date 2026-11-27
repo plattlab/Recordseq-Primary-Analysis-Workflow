@@ -23,6 +23,12 @@ software and automated tests. No new analysis features.
   with more than one extracted spacer.
 - **UMI mode, plasmid matrices in `outputs_umi/`**: each sample's BAM was passed
   to featureCounts once per sample, giving repeated columns.
+- **`genomeFastas/`, `plasmidFastas/` and the genome/plasmid counts in
+  `totalCounts.txt` / `summaryStats.txt`** could miss a spacer: two spacers
+  from the same read share that read's name, and `samtools fasta` writes only
+  one of two neighbouring records with the same name. The FASTAs are now
+  written from the BAMs record by record. The count matrices were not
+  affected.
 - **Columns of all count matrices** are the run's samples in sorted order.
   Before, every BAM in the folder was counted, including samples no longer in
   `datafolder` and leftovers of crashed runs.

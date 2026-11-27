@@ -48,3 +48,24 @@ def test_other_length_at_same_start_is_kept(tmp_path):
 def test_at_sign_in_read_name_is_not_a_header(tmp_path):
     _, names = dedup(tmp_path, rec("a", 0, "U00096.3", 1625), rec("b@x", 0, "U00096.3", 1625))
     assert names == ["a"]
+
+
+def test_bam_to_fasta_keeps_neighbouring_records_with_the_same_name(tmp_path):
+    """Two spacers of one read share its name; both must be written and counted."""
+    import shutil
+    import subprocess
+
+    import pytest
+
+    from utilities import bam_to_fasta
+
+    if shutil.which("samtools") is None:
+        pytest.skip("needs samtools")
+    sam = tmp_path / "x.sam"
+    other = "TTGACCGTAGCATCGGATACCGTTAGCAATGCCA"
+    sam.write_text(HEADER + rec("r1", 0, "U00096.3", 1625) + rec("r1", 16, "U00096.3", 1700, other))
+    subprocess.run(["samtools", "view", "-b", "-o", str(tmp_path / "x.bam"), str(sam)], check=True)
+    n = bam_to_fasta(str(tmp_path / "x.bam"), str(tmp_path / "x.fasta"))
+    revcomp = other.translate(str.maketrans("ACGT", "TGCA"))[::-1]
+    assert n == 2
+    assert (tmp_path / "x.fasta").read_text() == f">r1\n{SEQ}\n>r1\n{revcomp}\n"

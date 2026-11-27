@@ -1273,6 +1273,35 @@ def execute_command_argv(args):
     subprocess.run(args, check=True)
 
 
+def bam_to_fasta(bam, fasta):
+    """
+    Writes the primary alignments in `bam` to `fasta`, one record per
+    alignment, in read orientation (reverse-strand alignments are
+    reverse-complemented, as samtools fasta does), and returns their number.
+
+    samtools fasta is not used because it treats consecutive records with the
+    same name as one read. Spacers from the same sequencing read share that
+    read's name, and after sorting two of them can be neighbours, so samtools
+    fasta dropped one, and the genome/plasmid counts in totalCounts.txt,
+    counted from its output, were too low.
+    """
+    complement = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+    n = 0
+    with subprocess.Popen(
+        ["samtools", "view", "-F", "0x900", bam], stdout=subprocess.PIPE, text=True
+    ) as proc, open(fasta, "w") as out:
+        for line in proc.stdout:
+            fields = line.split("\t", 10)
+            seq = fields[9]
+            if int(fields[1]) & 16:
+                seq = seq.translate(complement)[::-1]
+            out.write(f">{fields[0]}\n{seq}\n")
+            n += 1
+    if proc.returncode != 0:
+        raise subprocess.CalledProcessError(proc.returncode, ["samtools", "view", bam])
+    return n
+
+
 def sanitize_filename_part(name):
     """
     Replaces characters that are unsafe inside a filename with underscores.
