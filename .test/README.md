@@ -31,11 +31,16 @@ python -m pytest -q tests/unit                      # extractor tests need pywfa
 .test/run_e2e.sh /tmp/recordseq-e2e --use-conda --conda-frontend conda
 ```
 
-On Euler, with the modules the pipeline uses in production instead of conda:
+On Euler, with the modules the pipeline uses in production instead of conda
+(Snakemake and pytest from the module Python and `~/.local`, as in the README):
 
 ```bash
-.test/run_e2e.sh $SCRATCH/recordseq-e2e --use-envmodules
+module load stack/2024-06 gcc/12.2.0 python/3.11.6
+SNAKEMAKE="python -m snakemake" .test/run_e2e.sh $SCRATCH/recordseq-e2e --use-envmodules
 ```
+
+With `--use-conda` on Euler, `export PYTHONNOUSERSITE=1` first, so that
+`pip install --user` packages do not leak into the conda environments.
 
 On Apple Silicon, create the conda envs as Intel builds (bowtie2 2.5.1,
 samtools 1.17 and subread 2.0.6 have no arm64 builds):

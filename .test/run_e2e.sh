@@ -6,9 +6,13 @@
 # usage: .test/run_e2e.sh WORKDIR [snakemake options]
 #   e.g. .test/run_e2e.sh /tmp/rs-e2e --use-conda --conda-prefix ~/.rs-envs
 #        .test/run_e2e.sh $SCRATCH/rs-e2e --use-envmodules        (Euler)
-# Needs snakemake and pytest on PATH. Each run gets a fresh copy of the data
-# and references in WORKDIR/<config>/, so the repository is not written to.
+# Needs snakemake and pytest on PATH; or set SNAKEMAKE (e.g. "python -m
+# snakemake") and E2E_PYTHON (the python that has pytest). Each run gets a
+# fresh copy of the data and references in WORKDIR/<config>/, so the
+# repository is not written to.
 set -euo pipefail
+SNAKEMAKE="${SNAKEMAKE:-snakemake}"
+E2E_PYTHON="${E2E_PYTHON:-python}"
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ $# -ge 1 ] || { echo "usage: $0 WORKDIR [snakemake options]" >&2; exit 2; }
@@ -26,7 +30,7 @@ for cfg in config config_umi; do
   umi=off; [ "$cfg" = config_umi ] && umi=on
 
   echo "=== [$cfg] snakemake"
-  snakemake \
+  $SNAKEMAKE \
     --snakefile "$REPO/workflow/Snakefile" \
     --directory "$RUN" \
     --configfile "$REPO/.test/$cfg.yaml" \
@@ -36,6 +40,6 @@ for cfg in config config_umi; do
 
   echo "=== [$cfg] checking outputs"
   RECORDSEQ_E2E_OUT="$RUN/out" RECORDSEQ_E2E_DATA="$RUN/data" RECORDSEQ_E2E_UMI="$umi" \
-    python -m pytest -q -p no:cacheprovider "$REPO/tests/e2e" || status=1
+    "$E2E_PYTHON" -m pytest -q -p no:cacheprovider "$REPO/tests/e2e" || status=1
 done
 exit $status

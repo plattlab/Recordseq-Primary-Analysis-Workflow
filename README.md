@@ -103,6 +103,8 @@ Install the additional Python dependency needed by Snakemake. The tools the rule
 python -m pip install pulp==2.7
 ```
 
+If Python packages were installed with `pip install --user` for the same Python version (common on clusters such as Euler), run `export PYTHONNOUSERSITE=1` before starting the pipeline with `--use-conda`. Otherwise those packages are used instead of the pinned ones in the conda environments, and pip may even skip installing pywfa into an environment because it finds your copy.
+
 Navigate to the repository directory and do a dry run to validate the config:
 
 ```bash
