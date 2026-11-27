@@ -39,10 +39,13 @@ elif [ "$RAW_READS" -lt "$MIN_RAW_READS" ]; then
 fi
 
 fastqc -t "$THREADS" "$RAW" --outdir "$FASTQC_DIR" >>"$LOG" 2>&1 || true
+rc=0
 trimmomatic SE -threads "$THREADS" "$RAW" "$OUT" \
-  LEADING:3 TRAILING:3 SLIDINGWINDOW:4:15 MINLEN:75 >>"$LOG" 2>&1 || true
+  LEADING:3 TRAILING:3 SLIDINGWINDOW:4:15 MINLEN:75 >>"$LOG" 2>&1 || rc=$?
 
-if [ -e "$OUT" ]; then
+# Trimmomatic creates the output before it reads anything, so only its exit
+# code says whether the trimmed FASTQ is complete.
+if [ "$rc" -eq 0 ] && [ -e "$OUT" ]; then
   if [ "$BELOW" -eq 1 ]; then
     printf 'sample\t%s\nrule\t%s\nstatus\t%s\nseverity\t%s\nthresholds_min_raw_reads\t%s\nreason\t%s\ntimestamp\t%s\njob_slurm_id\t%s\n' \
       "$SAMPLE" "$rule_name" "$PRE_STATUS" "soft" "$MIN_RAW_READS" "$PRE_REASON" "$(date -u +%FT%TZ)" "${SLURM_JOB_ID:-}" >"$STATUS_FILE"
@@ -54,6 +57,7 @@ if [ -e "$OUT" ]; then
   fi
 fi
 
+rm -f "$OUT"
 if [ "$BELOW" -eq 1 ]; then
   : | gzip -c >"$OUT"
   printf 'sample\t%s\nrule\t%s\nstatus\t%s\nseverity\t%s\nthresholds_min_raw_reads\t%s\nreason\t%s\ntimestamp\t%s\njob_slurm_id\t%s\n' \
@@ -62,5 +66,5 @@ if [ "$BELOW" -eq 1 ]; then
 fi
 
 printf 'sample\t%s\nrule\t%s\nstatus\t%s\nseverity\t%s\nthresholds_min_raw_reads\t%s\nreason\t%s\ntimestamp\t%s\njob_slurm_id\t%s\n' \
-  "$SAMPLE" "$rule_name" "trim_failed" "hard" "$MIN_RAW_READS" "" "$(date -u +%FT%TZ)" "${SLURM_JOB_ID:-}" >"$STATUS_FILE"
+  "$SAMPLE" "$rule_name" "trim_failed" "hard" "$MIN_RAW_READS" "trimmomatic exited with code $rc" "$(date -u +%FT%TZ)" "${SLURM_JOB_ID:-}" >"$STATUS_FILE"
 exit 1

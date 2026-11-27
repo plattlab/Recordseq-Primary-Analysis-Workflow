@@ -33,7 +33,8 @@ python "$SCRIPT_DIR/spacerExtractor.py" \
   --UMI "$UMI" --UMIlength "$UMI_L" --minLength "$MIN_LEN" --maxLength "$MAX_LEN" --wastedReads "$WASTED" \
   --drOne "$DR1" --drTwo "$DR2" --drFull "$DRFULL" --LBC "$LBC" \
   --infoFile "$INFOFILE" \
-  --multiSpacerRequireLBC "$MULTI_SPACER_REQUIRE_LBC" --maxExpectedSpacersPerRead "$MAX_EXPECTED_SPACERS_PER_READ" >>"$LOG" 2>&1 || true
+  --multiSpacerRequireLBC "$MULTI_SPACER_REQUIRE_LBC" --maxExpectedSpacersPerRead "$MAX_EXPECTED_SPACERS_PER_READ" >"$LOG" 2>&1
+rc=$?
 
 write_status() {
   local status="$1"; local severity="$2"; local reason="$3"
@@ -42,28 +43,37 @@ write_status() {
     "$(date -u +%FT%TZ)" "${SLURM_JOB_ID:-}" >"$STATUS_FILE"
 }
 
-# --- Success criteria
-have_main=0
-[ -e "$OUT_ALL" ] && [ -e "$OUT_UNIQ" ] && have_main=1
-
-if [ "$have_main" -eq 1 ]; then
-  if [ -s "$OUT_UNIQ" ]; then
-    write_status "ok" "" ""
-  else
-    write_status "no_spacer" "soft" "unique.fasta empty"
+# --- Success criteria: the extractor exited 0 and wrote its outputs.
+# The outputs alone prove nothing: they are opened when the run starts, so a
+# run killed halfway (e.g. out of memory) leaves them on disk, half written.
+if [ "$rc" -eq 0 ]; then
+  if [ -e "$OUT_ALL" ] && [ -e "$OUT_UNIQ" ]; then
+    if [ -s "$OUT_UNIQ" ]; then
+      write_status "ok" "" ""
+    else
+      write_status "no_spacer" "soft" "unique.fasta empty"
+    fi
+    exit 0
   fi
-  exit 0
+  write_status "tool_error" "hard" "extractor exited 0 but did not write its outputs"
+  exit 1
 fi
 
-# --- Diagnose and fail nicely
-if grep -q "No LBC found" "$LOG"; then
+# --- The extractor failed. Expected outcomes that only mean "no spacers here"
+# give empty outputs so the rest of the pipeline can go on.
+write_empty_outputs() {
   : >"$OUT_ALL"; : >"$OUT_UNIQ"
+  if [ "$UMI" = "on" ]; then : >"$OUTPATH/$OUTNAME.umi.fasta"; fi
+}
+
+if grep -q "No LBC found" "$LOG"; then
+  write_empty_outputs
   write_status "no_lbc" "soft" "auto LBC not found"
   exit 0
 fi
 
 if ! grep -qm1 '^>' "$INFASTA"; then
-  : >"$OUT_ALL"; : >"$OUT_UNIQ"
+  write_empty_outputs
   write_status "empty_fasta" "soft" "no FASTA records"
   exit 0
 fi
@@ -71,6 +81,6 @@ fi
 if grep -qiE "permission denied|no space left on device|ioerror|errno" "$LOG"; then
   write_status "io_write_failed" "hard" "filesystem or permissions"
 else
-  write_status "tool_error" "hard" "tool exited without outputs"
+  write_status "tool_error" "hard" "extractor exited with code $rc (see log)"
 fi
 exit 1
