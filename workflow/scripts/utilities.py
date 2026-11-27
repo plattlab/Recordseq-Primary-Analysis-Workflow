@@ -993,30 +993,35 @@ def check_file_exists(file_path, file_type):
 
 def SE_reads_rmdup(inFile, outFile):
     """
-    Removes duplicate reads (same start coordinate and sequence length) from a SAM file.
-    """    
-    if ".sam" in inFile:
-        with open(inFile, mode="r") as F, open(outFile, mode="w") as G:
-            alignments = {}
+    Removes duplicate alignments from a SAM file, keeping the first record for
+    each (reference, strand, start coordinate, sequence length).
 
-            for L in F: 
-                if "@" in L:  
-                    G.write(L)
-                    continue
-                start_coord = L.split("\t")[3]
-                seq = L.split("\t")[9]
+    Reference and strand are part of the key because the same start coordinate
+    on another contig (e.g. genome vs plasmid) or on the other strand is a
+    different spacer. Header lines are the lines that start with "@"; a read
+    name may contain "@" too.
+    """
+    if ".sam" not in inFile:
+        raise ValueError(f"SE_reads_rmdup expects a SAM file, got: {inFile}")
 
-                if start_coord in alignments:
-                    if len(seq) in alignments[start_coord]:
-                        continue
-                    else:
-                        alignments[start_coord].append(len(seq))
-                        G.write(L)
-                else:
-                    alignments[start_coord] = [len(seq)]
-                    G.write(L)
-    else:
-        print("Invalid input file!")
+    with open(inFile, mode="r") as F, open(outFile, mode="w") as G:
+        seen = set()
+
+        for L in F:
+            if L.startswith("@"):
+                G.write(L)
+                continue
+            fields = L.split("\t")
+            reference = fields[2]
+            strand = int(fields[1]) & 16  # 16 = read aligned to the reverse strand
+            start_coord = fields[3]
+            seq_length = len(fields[9])
+
+            key = (reference, strand, start_coord, seq_length)
+            if key in seen:
+                continue
+            seen.add(key)
+            G.write(L)
 
 
 def merge_lanes(DATAPATH, pattern_str):
