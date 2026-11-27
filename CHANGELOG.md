@@ -1,0 +1,73 @@
+# Changelog
+
+## Unreleased (planned v1.0.1)
+
+Bug fixes on top of the version published in Bioinformatics, plus pinned
+software and automated tests. No new analysis features.
+
+### Results that change
+
+- **Genome and plasmid count matrices (`genomeCounts.txt`, `genomeCounts_TU.txt`,
+  plasmid matrices, `totalCounts`/`summaryStats` genome and plasmid counts).**
+  Deduplication kept one alignment per start coordinate and length, ignoring the
+  contig and the strand. Genome spacers that start where a plasmid spacer
+  starts (genome positions below the plasmid length, e.g. thrLABC, yaaX, yaaA
+  for pFS_0453) and spacers on opposite strands at the same start were lost.
+  Which one survived depended on bowtie2's thread order. Counts in these cases
+  go up and are now reproducible between runs. Only runs with `umi: "off"` and
+  `skip_deduplication: false` (the defaults) were affected.
+- **`spacer_counts.tsv.gz` and `spacer_counts.merged.tsv.gz`**: `n_reads` /
+  `total_reads` were exactly twice the true count. They are halved now.
+- **`summaryStats.txt`, `multiSequenceReads`**: counted every read containing a
+  full repeat and counted reads with two spacers twice; it now counts reads
+  with more than one extracted spacer.
+- **UMI mode, plasmid matrices in `outputs_umi/`**: each sample's BAM was passed
+  to featureCounts once per sample, giving repeated columns.
+- **Columns of all count matrices** are the run's samples in sorted order.
+  Before, every BAM in the folder was counted, including samples no longer in
+  `datafolder` and leftovers of crashed runs.
+
+### Fixed: samples that went missing or failed silently
+
+- A step whose tool failed was recorded as successful when its output file
+  existed (trimming, FASTQ→FASTA, extraction, spacer counts and their merge;
+  the alignment step in f43b0d90). These steps now fail.
+- Alignment: contig names containing "(" broke the BAM splitting (a1e0ab19).
+- Lane merging grouped `S1_L001` with `S10_L001`, concatenated R1 with R2,
+  deleted the original lane files and ran even on `snakemake -n`. It is now a
+  rule that writes to `intermediates/mergedFastqs/` and never changes
+  `datafolder`.
+- A sample without spacers (e.g. a negative control) had no
+  `spacer_counts.tsv.gz`, which blocked `spacer_counts_merge` and with it every
+  alignment; in UMI mode its missing `umi.fasta` failed the extraction step.
+- UMI mode: each alignment job moved every sample's UMI files
+  (`mv outputs/spacers/*umi*`), racing the other jobs and forcing all
+  extractions to rerun next time. Each job now copies only its own files.
+- `run_recordseq.sh` (internal) cancelled all of the user's Slurm jobs tagged
+  by Snakemake, including other pipelines, at the end of every run.
+- Config values: `skip_deduplication: "false"` meant true; unquoted `off`
+  behaved like "on" for `multi_spacer_require_LBC`; a `min_read_length` that is
+  not a multiple of 10 crashed the extractor. On/off options are now checked.
+- Plasmid references were matched by prefix (`pFS_045` could pick `pFS_0453`).
+- `bowtie2-build` errors were ignored.
+
+### Changed
+
+- `infofile` and `debug` had no effect (the extractor compared a boolean with
+  "on"). They work now. Because `debug: "on"` writes large files, the shipped
+  configs now default to `debug: "off"`; this also stops the unmapped-spacer
+  SAMs, which `debug` already controlled.
+- `umiStats.txt` is written to `outputs/spacers/` next to `summaryStats.txt`.
+- Software versions are pinned (see README, "Software versions"), pywfa to
+  0.5.1. pywfa is only needed by the extractor environment.
+
+### Added
+
+- Unit tests (`tests/unit`) and an end-to-end test on simulated reads
+  (`.test/`, `tests/e2e`), run by GitHub Actions on every push and pull request.
+
+### Removed
+
+- Unused files: `workflow/scripts/featurecounts copy.py`,
+  `workflow/scripts/bowtie_alignment_exact.py`, `workflow/envs/aggregate.yml`;
+  the unused `fuzzysearch` and `pigz` dependencies.
