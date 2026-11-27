@@ -1,0 +1,12 @@
+# Environment that runs the end-to-end test (.test/run_e2e.sh): Snakemake as
+# in the README's local install, plus pytest. The rules' own tools come from
+# workflow/envs/ (--use-conda) or the Euler modules (--use-envmodules).
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - python=3.11.6
+  - snakemake-minimal=8.14.0
+  - pulp=2.7.0
+  - pytest=8.3.3
