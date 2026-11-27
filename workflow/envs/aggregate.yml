@@ -1,7 +1,9 @@
 name: aggregate
 channels:
-  - bioconda
   - conda-forge
+  - bioconda
+  - nodefaults
+# Versions match the Euler modules in workflow/Snakefile (envmodules), so
+# --use-conda and --use-envmodules runs use the same tools.
 dependencies:
-  - python
-
+  - python=3.11.6

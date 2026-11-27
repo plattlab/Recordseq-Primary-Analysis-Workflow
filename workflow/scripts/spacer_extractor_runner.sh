@@ -27,13 +27,31 @@ MAX_LEN="${20:-180}"
 
 mkdir -p "$OUTPATH" "$(dirname "$STATUS_FILE")"
 
-export PYTHONPATH="$HOME/resources/software:${PYTHONPATH:-}"
+# pywfa comes from the rule's environment (pinned in envs/spacerExtractor.yml).
+# Only if that environment has none (Euler --use-envmodules runs) fall back to
+# a user install in $HOME/resources/software. Prepending that folder
+# unconditionally let whatever pywfa was in it shadow the pinned one.
+if ! python -c "import pywfa" >/dev/null 2>&1; then
+  export PYTHONPATH="$HOME/resources/software:${PYTHONPATH:-}"
+fi
+PYWFA_PINNED="0.5.1"
+python - "$PYWFA_PINNED" >"$LOG" 2>&1 <<'PY'
+import sys, importlib.metadata as md
+try:
+    import pywfa
+    v = md.version("pywfa")
+    print(f"[spacer_extractor] pywfa {v} from {pywfa.__file__}")
+    if v != sys.argv[1]:
+        print(f"[spacer_extractor] WARNING: pywfa {v} is not the pinned {sys.argv[1]}; results can differ")
+except Exception as e:
+    print(f"[spacer_extractor] pywfa not importable: {e!r}")
+PY
 python "$SCRIPT_DIR/spacerExtractor.py" \
   --inFile "$INFASTA" --outPath "$OUTPATH" --outName "$OUTNAME" \
   --UMI "$UMI" --UMIlength "$UMI_L" --minLength "$MIN_LEN" --maxLength "$MAX_LEN" --wastedReads "$WASTED" \
   --drOne "$DR1" --drTwo "$DR2" --drFull "$DRFULL" --LBC "$LBC" \
   --infoFile "$INFOFILE" \
-  --multiSpacerRequireLBC "$MULTI_SPACER_REQUIRE_LBC" --maxExpectedSpacersPerRead "$MAX_EXPECTED_SPACERS_PER_READ" >"$LOG" 2>&1
+  --multiSpacerRequireLBC "$MULTI_SPACER_REQUIRE_LBC" --maxExpectedSpacersPerRead "$MAX_EXPECTED_SPACERS_PER_READ" >>"$LOG" 2>&1
 rc=$?
 
 write_status() {

@@ -4,7 +4,6 @@
 # including lane merging, path creation, and sequence extraction classes.
 # Used in rules: merge_lanes, create_paths, spacer_extractor, bowtie_alignment
 
-from pywfa import WavefrontAligner
 import collections
 from collections import defaultdict
 import csv
@@ -894,6 +893,11 @@ def construct_aligners(pattern, min_text_length, max_text_length):
     """
     Constructs WFA2 aligner objects based on a minimal and maximal length of the read where a spacer is searched.
     """
+
+    # Imported here, not at the top of the module: only the spacer extractor
+    # aligns, so the Snakefile and the alignment/counting scripts that use
+    # other helpers from this module do not need pywfa installed.
+    from pywfa import WavefrontAligner
 
     aligner_dict = {}
     # Reads are looked up by (length // 10) * 10, so the bins must start at a

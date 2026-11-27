@@ -1,12 +1,16 @@
 name: spacerExtractor
-
-channels: [conda-forge, bioconda]
-channel_priority: strict
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+# Versions match the Euler modules in workflow/Snakefile (envmodules), so
+# --use-conda and --use-envmodules runs use the same tools.
 dependencies:
   - python=3.11.6
-  - pip
+  - pip=24.2
   - pip:
-      - fuzzysearch==0.8.0
-      - pywfa
-      - pandas
-
+      # 0.5.1 = the version the published results were produced with. 0.6.0
+      # (Oct 2026) updates the bundled WFA2-lib and can change single reads.
+      # pywfa is compiled from source with -march=native; on a cluster,
+      # build the env on the CPU type it will run on (see README).
+      - pywfa==0.5.1

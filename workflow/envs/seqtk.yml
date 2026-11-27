@@ -1,7 +1,9 @@
+name: seqtk
 channels:
   - conda-forge
   - bioconda
-channel_priority: strict
+  - nodefaults
+# Versions match the Euler modules in workflow/Snakefile (envmodules), so
+# --use-conda and --use-envmodules runs use the same tools.
 dependencies:
-  - seqtk
-  - pigz 
+  - seqtk=1.4

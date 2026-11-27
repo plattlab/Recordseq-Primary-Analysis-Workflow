@@ -1,13 +1,11 @@
 name: bowtie2_samtools
 channels:
-  - bioconda
   - conda-forge
+  - bioconda
+  - nodefaults
+# Versions match the Euler modules in workflow/Snakefile (envmodules), so
+# --use-conda and --use-envmodules runs use the same tools.
 dependencies:
-  - python
-  - bowtie2
-  - samtools
-  - pip
-  - pip:
-      - fuzzysearch==0.8.0
-      - pywfa
-      - pandas
+  - python=3.11.6
+  - bowtie2=2.5.1
+  - samtools=1.17

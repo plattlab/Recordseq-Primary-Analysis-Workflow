@@ -2,11 +2,10 @@ name: featurecounts
 channels:
   - conda-forge
   - bioconda
+  - nodefaults
+# Versions match the Euler modules in workflow/Snakefile (envmodules), so
+# --use-conda and --use-envmodules runs use the same tools.
 dependencies:
-  - python
-  - subread
-  - pip
-  - pip:
-      - fuzzysearch==0.8.0
-      - pywfa
-      - pandas
+  - python=3.11.6
+  - subread=2.0.6
+  - pandas=2.2.3
