@@ -753,35 +753,48 @@ class PatternBoundExtractor:
             self.UGC.close()
 
 
+def plasmid_name_variants(plasmid):
+    """
+    The plasmid name as configured and its variant with/without the
+    underscore between letters and digits ("pFS_0453" <-> "pFS0453").
+    """
+    if "_" in plasmid:
+        alt = plasmid.split("_")[0] + plasmid.split("_")[1]
+    else:
+        alt = "_".join(re.findall(r"\d+|\D+", plasmid))
+    return [plasmid, alt]
+
+
 def find_plasmid_reference(plasmids, sample, genomepath):
-    
-    plasmidlist = [plasmid.strip() for plasmid in plasmids.split(",")]
-    plasmid_alt = dict()
-    for plasmid in plasmidlist:
-        if "_" in plasmid:
-            plasmid_alt[plasmid] = plasmid.split("_")[0] + plasmid.split("_")[1]
-        else:
-            plasmid_alt[plasmid] = "_".join(re.findall("\d+|\D+", plasmid))
-    plasmid = None
-    pl = plasmidlist[0]  
+    """
+    Returns the plasmid reference folder name for a sample, or None.
+
+    The plasmid is the configured one whose name (or underscore variant)
+    occurs in the sample name; if several do, the longest name wins, so
+    pFS_045 cannot capture pFS_0453 samples. Without a match the first
+    configured plasmid is used. The reference folder must be named exactly
+    like the plasmid (or its variant), as prepare_bowtie_indices expects;
+    prefix matches such as pFS_04531 for pFS_0453 are not accepted.
+    """
+    plasmidlist = [plasmid.strip() for plasmid in plasmids.split(",") if plasmid.strip()]
+    if not plasmidlist:
+        return None
+
+    pl = plasmidlist[0]
+    best = -1
     for p in plasmidlist:
-        if p in sample:
-            pl = p
-        if plasmid_alt[p] in sample:
-            pl = p
-    references = [f for f in os.listdir(genomepath)]
-    for plas in references:
-        if plas.startswith(pl):
-            plasmid = plas
-            break
-        if plas.startswith(plasmid_alt[pl]):
-            plasmid = plas
-            break
-    if not plasmid:
-        print(
-            f"Plasmid reference not found for sample {sample}; proceeding with genome only"
-        )
-    return plasmid
+        for name in plasmid_name_variants(p):
+            if name in sample and len(name) > best:
+                pl, best = p, len(name)
+
+    for name in plasmid_name_variants(pl):
+        if os.path.isdir(os.path.join(genomepath, name)):
+            return name
+
+    print(
+        f"Plasmid reference not found for sample {sample}; proceeding with genome only"
+    )
+    return None
 
 
 def identify_lbc(DR1, DRFULL, input_file, output_file):
@@ -883,7 +896,10 @@ def construct_aligners(pattern, min_text_length, max_text_length):
     """
 
     aligner_dict = {}
-    for length in range(min_text_length, max_text_length + 1, 10):
+    # Reads are looked up by (length // 10) * 10, so the bins must start at a
+    # multiple of 10; starting at min_text_length gave a KeyError for any
+    # min_read_length that is not one.
+    for length in range((min_text_length // 10) * 10, max_text_length + 1, 10):
         aligner = WavefrontAligner(
             pattern,
             gap_opening=4,
@@ -975,11 +991,8 @@ def create_bowtie_index(fasta_file, index_output):
     """
 
     command = ["bowtie2-build", fasta_file, index_output]
-    try:
-        subprocess.run(command, check=True)
-        print(f"Bowtie2 index created for {fasta_file}")
-    except subprocess.CalledProcessError as e:
-        print(f"Error creating Bowtie2 index for {fasta_file}: {e}")
+    subprocess.run(command, check=True)  # a failed build must stop the run
+    print(f"Bowtie2 index created for {fasta_file}")
 
 
 def check_file_exists(file_path, file_type):

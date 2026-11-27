@@ -17,6 +17,19 @@ min_version("6.0")
 
 configfile: "config/config.yaml"
 
+# On/off switches accept "on"/"off" and YAML booleans (unquoted on/off/true/false
+# are read as True/False); anything else is an error instead of a silent default.
+def on_off(key, default=None):
+    value = config.get(key, default) if default is not None else config[key]
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    v = str(value).strip().lower()
+    if v in ("on", "true", "yes", "1"):
+        return "on"
+    if v in ("off", "false", "no", "0"):
+        return "off"
+    raise ValueError(f'config: {key} must be "on" or "off", got {value!r}')
+
 # initialize global values from config file
 EXPERIMENT = config["experimentfolder"]
 DATAPATH = config["datafolder"]
@@ -30,19 +43,19 @@ DR2 = config["dr2"]
 DRFULL = config["drfull"]
 LBC = config["librarybarcode"]
 UMI_L = int(config["umilength"])
-USE_UMI = (config.get("umi", "off") == "on")
+UMI = on_off("umi", "off")
+USE_UMI = UMI == "on"
 PLASMID = config["plasmid"]
-SKIP_DEDUP = bool(config.get("skip_deduplication", False))
-COUNT_SPACERS = config.get("count_spacer_occurence", "off")
-UMI = config["umi"]
-INFOFILE = config["infofile"]
-MERGE = config["mergelanes"]
+SKIP_DEDUP = on_off("skip_deduplication", False) == "on"  # bool("false") was True
+COUNT_SPACERS = on_off("count_spacer_occurence", "off")
+INFOFILE = on_off("infofile")
+MERGE = on_off("mergelanes")
 LANE_PATTERN = config.get("lane_pattern", "_LX")
-TU = config["tu"]
+TU = on_off("tu")
 TU_version = config["tu_version"]
-MULTI_SPACER_REQUIRE_LBC = config["multi_spacer_require_LBC"]
+MULTI_SPACER_REQUIRE_LBC = on_off("multi_spacer_require_LBC")
 MAX_EXPECTED_SPACERS_PER_READ = int(config["max_expected_spacers_per_read"])
-DEBUG = config["debug"]
+DEBUG = on_off("debug")
 GENOMEFEATURE = config["genomefeature"]
 PLASMIDFEATURE = config["plasmidfeature"]
 GENOMEFEATUREID = config["genomefeatureid"]
@@ -52,7 +65,7 @@ MIN_RAW_READS = int(THRESHOLDS.get("min_raw_reads", 1000))
 
 # Per-lane FASTQs of one sample are merged by rule merge_lanes into
 # intermediates/mergedFastqs. Files in datafolder are only read, never changed.
-LANE_GROUPS = find_lane_groups(DATAPATH, LANE_PATTERN) if "on" in MERGE else {}
+LANE_GROUPS = find_lane_groups(DATAPATH, LANE_PATTERN) if MERGE == "on" else {}
 LANE_FILES = {os.path.basename(f) for files in LANE_GROUPS.values() for f in files}
 
 # get sample names
