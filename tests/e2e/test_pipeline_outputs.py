@@ -261,7 +261,8 @@ def test_genome_tu_counts():
 def test_plasmid_gene_counts():
     expected = expected_matrix(bam_records, PLASMID, PLASMID_GENES)
     samples = assert_matrix(OUT / "outputs" / "countsMatrices" / f"{PLASMID}.txt", expected)
-    assert samples == SPACER_SAMPLES  # NC has no plasmid BAM (no spacers)
+    # NC may be absent (no plasmid BAM) or a column of zeros (checked above)
+    assert set(SPACER_SAMPLES) <= set(samples)
 
 
 def test_summary_stats():
@@ -303,4 +304,4 @@ def test_umi_gene_counts():
 def test_umi_plasmid_counts():
     expected = expected_matrix(umi_records, PLASMID, PLASMID_GENES)
     samples = assert_matrix(OUT / "outputs_umi" / "countsMatrices" / f"{PLASMID}.txt", expected)
-    assert samples == SPACER_SAMPLES
+    assert set(SPACER_SAMPLES) <= set(samples)
