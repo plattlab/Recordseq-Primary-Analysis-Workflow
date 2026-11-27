@@ -329,11 +329,18 @@ def negative_control():
     return reads
 
 
+# NextSeq-style binned qualities (Q36 'E', Q32 'A', Q27 '<'), high enough that
+# trimmomatic (SLIDINGWINDOW:4:15) trims nothing. A string of only 'I' would
+# not do: it is valid Phred+33 and Phred+64 alike, and trimmomatic stops with
+# "Unable to detect quality encoding".
+QUALITY = ("EEEEEEAEEEEE<" * 12)[:READ_LEN]
+
+
 def write_fastq(path, sample, reads, first_index=1):
     # mtime=0 keeps the gzip bytes identical between runs
     with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
         for i, r in enumerate(reads, start=first_index):
-            gz.write(f"@{sample}.{i} {i} length={len(r)}\n{r}\n+\n{'I' * len(r)}\n".encode())
+            gz.write(f"@{sample}.{i} {i} length={len(r)}\n{r}\n+\n{QUALITY[:len(r)]}\n".encode())
 
 
 def main():
