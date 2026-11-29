@@ -43,6 +43,7 @@ jobs:
           miniforge-version: latest
           environment-file: .test/environment.yml
           activate-environment: recordseq-test
+          conda-remove-defaults: "true"
       # pywfa is compiled with -march=native when its env is built, so a cached
       # env is only reused on the same CPU model (runners vary).
       - name: CPU model
