@@ -284,6 +284,8 @@ After the primary analysis finishes, you can perform downstream/secondary analys
 
 All conda environments in `workflow/envs/` pin exact versions, the same as the Euler modules in `workflow/Snakefile`: python 3.11.6 (3.10.14 in the alignment environment, because bioconda's bowtie2 2.5.1 needs Python ≤ 3.10), bowtie2 2.5.1, samtools 1.17, subread 2.0.6 (featureCounts), fastqc 0.12.1, trimmomatic 0.39, seqtk 1.4, pandas 2.2.3 and pywfa 0.5.1. Change a version only in a commit of its own, after comparing the outputs of both versions (see Testing). The extractor log (`slurm/{sample}.spacerExtractor.log`) records which pywfa was used.
 
+Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Testing
 
 - `tests/unit/`: unit tests of single functions and scripts. `python -m pytest -q tests/unit` (the extractor tests need `pywfa==0.5.1`).

@@ -10,12 +10,15 @@ software and automated tests. No new analysis features.
 - **Genome and plasmid count matrices (`genomeCounts.txt`, `genomeCounts_TU.txt`,
   plasmid matrices, `totalCounts`/`summaryStats` genome and plasmid counts).**
   Deduplication kept one alignment per start coordinate and length, ignoring the
-  contig and the strand. Genome spacers that start where a plasmid spacer
-  starts (genome positions below the plasmid length, e.g. thrLABC, yaaX, yaaA
-  for pFS_0453) and spacers on opposite strands at the same start were lost.
-  Which one survived depended on bowtie2's thread order. Counts in these cases
-  go up and are now reproducible between runs. Only runs with `umi: "off"` and
-  `skip_deduplication: false` (the defaults) were affected.
+  contig and the strand. A spacer and its reverse complement at the same
+  position (the same stretch of DNA acquired in both orientations) counted
+  once, and so did a genome and a plasmid spacer starting at the same
+  coordinate (genome positions below the plasmid length). Which one survived
+  depended on bowtie2's thread order. Counts in these cases go up and are now
+  reproducible between runs. On two runs of the example dataset (SRR18364655,
+  SRR18364656), about 1% more aligned spacers are kept, almost all of them
+  opposite-strand pairs; single genes gain up to 12%. Only runs with
+  `umi: "off"` and `skip_deduplication: false` (the defaults) were affected.
 - **`spacer_counts.tsv.gz` and `spacer_counts.merged.tsv.gz`**: `n_reads` /
   `total_reads` were exactly twice the true count. They are halved now.
 - **`summaryStats.txt`, `multiSequenceReads`**: counted every read containing a
@@ -49,8 +52,6 @@ software and automated tests. No new analysis features.
 - UMI mode: each alignment job moved every sample's UMI files
   (`mv outputs/spacers/*umi*`), racing the other jobs and forcing all
   extractions to rerun next time. Each job now copies only its own files.
-- `run_recordseq.sh` (internal) cancelled all of the user's Slurm jobs tagged
-  by Snakemake, including other pipelines, at the end of every run.
 - Config values: `skip_deduplication: "false"` meant true; unquoted `off`
   behaved like "on" for `multi_spacer_require_LBC`; a `min_read_length` that is
   not a multiple of 10 crashed the extractor. On/off options are now checked.
