@@ -8,7 +8,7 @@ genome: 'U00096.3'
 genomepath: 'SET_BY_RUN_E2E'
 experimentfolder: 'SET_BY_RUN_E2E'
 datafolder: 'SET_BY_RUN_E2E'
-plasmidlist: 'pFS_0453'
+plasmid: 'pFS_0453'
 
 genomefeature: 'gene'
 genomefeatureid: 'gene'
