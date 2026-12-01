@@ -233,6 +233,17 @@ def test_steps_report_ok(sample):
     assert status(sample, "bowtie_alignment") == "ok"
 
 
+def test_status_summary_counts_every_sample():
+    """status/diagnosis_summary.txt, which run_e2e.sh writes as run_recordseq.sh does.
+    The FASTQs are outside experimentfolder and S1/S10 are merged from lanes."""
+    text = (OUT / "status" / "diagnosis_summary.txt").read_text()
+    assert text.startswith("RUN STATUS: SUCCESS"), text[:300]
+    m = re.search(r"Samples: (\d+) \| ok=(\d+) \| soft=(\d+) \| error=(\d+)", text)
+    assert m, text[:300]
+    total, ok, soft, error = map(int, m.groups())
+    assert (total, error) == (len(SAMPLES), 0)
+
+
 @pytest.mark.parametrize("sample", SPACER_SAMPLES)
 def test_info_and_debug_outputs(sample):
     sp = OUT / "outputs" / "spacers"

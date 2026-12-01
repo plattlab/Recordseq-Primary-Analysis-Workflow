@@ -38,8 +38,15 @@ for cfg in config config_umi; do
     --cores 2 --show-failed-logs \
     "$@"
 
+  echo "=== [$cfg] status summary, as run_recordseq.sh writes it"
+  mkdir -p "$RUN/out/slurm"
+  "$E2E_PYTHON" "$REPO/workflow/scripts/aggregate_status.py" --experiment "$RUN/out" \
+    --status-dir status --repo-root "$REPO" > "$RUN/out/slurm/aggregate_status_postrun.log" 2>&1
+
   echo "=== [$cfg] checking outputs"
-  RECORDSEQ_E2E_OUT="$RUN/out" RECORDSEQ_E2E_DATA="$RUN/data" RECORDSEQ_E2E_UMI="$umi" \
-    "$E2E_PYTHON" -m pytest -q -p no:cacheprovider "$REPO/tests/e2e" || status=1
+  # pytest runs from the run folder: from the caller's folder, a file named
+  # pytest.py there would be imported instead of pytest
+  (cd "$RUN" && RECORDSEQ_E2E_OUT="$RUN/out" RECORDSEQ_E2E_DATA="$RUN/data" RECORDSEQ_E2E_UMI="$umi" \
+    "$E2E_PYTHON" -m pytest -q -p no:cacheprovider "$REPO/tests/e2e") || status=1
 done
 exit $status
