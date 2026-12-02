@@ -4,7 +4,9 @@ Used by the end-to-end test (`run_e2e.sh`) and by CI (`.github/workflows/tests.y
 
 - `references/`: the first 50,000 bp of *E. coli* K-12 MG1655 (U00096.3) with
   the gene and V2 TU annotations of that region, and the full pFS_0453
-  plasmid, all taken from the references of the published pipeline.
+  plasmid, all taken from the references of the published pipeline. In the
+  plasmid GFF the KanR gene has `Name=Kan` but no `gene=` on purpose: the
+  pipeline must count it as `Kan` (featureCounts alone would skip it).
 - `data/`: simulated reads written by `simulate.py` (fixed seed; rerunning it
   gives the same files). Read layout as in the published example data
   SRR18364655: stagger, end of a repeat, new spacer, start of the next repeat,

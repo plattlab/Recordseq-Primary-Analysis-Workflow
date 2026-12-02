@@ -1342,3 +1342,42 @@ def split_bam_by_reference(merged_bam, references, out_bam, part_prefix):
     execute_command_argv(["samtools", "merge", "-f", "-o", out_bam] + parts)
     for part in parts:
         os.remove(part)
+
+
+GFF_ID_FALLBACKS = ("Name", "gene", "locus_tag", "ID")
+
+
+def gff_with_feature_ids(gff, feature, feature_id, out_dir):
+    """
+    featureCounts silently skips every `feature` line that lacks the attribute
+    it groups by (-g `feature_id`), e.g. GFFs exported from Geneious with Name=
+    but no gene=. Returns `gff` itself if no line lacks it; otherwise a copy in
+    `out_dir` in which it is taken from Name, gene, locus_tag or ID (the first
+    one present). The reference file is never changed.
+    """
+    lines, filled, unnamed = [], 0, 0
+    with open(gff) as f:
+        for line in f:
+            cols = line.rstrip("\n").split("\t")
+            if len(cols) == 9 and cols[2] == feature:
+                attrs = dict(a.strip().split("=", 1) for a in cols[8].split(";") if "=" in a)
+                if not attrs.get(feature_id):
+                    value = next((attrs[k] for k in GFF_ID_FALLBACKS if k != feature_id and attrs.get(k)), None)
+                    if value is None:
+                        unnamed += 1
+                    else:
+                        cols[8] = cols[8].rstrip(";") + f";{feature_id}={value}"
+                        line, filled = "\t".join(cols) + "\n", filled + 1
+            lines.append(line)
+    if unnamed:
+        print(f"Warning: {unnamed} {feature} features in {gff} have none of the attributes "
+              f"{feature_id}, {', '.join(GFF_ID_FALLBACKS)}; featureCounts skips them.")
+    if not filled:
+        return gff
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, os.path.basename(gff))
+    with open(out, "w") as f:
+        f.writelines(lines)
+    print(f"{gff}: {filled} {feature} features had no {feature_id} attribute; counted with "
+          f"the first of {', '.join(GFF_ID_FALLBACKS)} they have (copy: {out}).")
+    return out

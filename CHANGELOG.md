@@ -57,6 +57,12 @@ software and automated tests. No new analysis features.
   not a multiple of 10 crashed the extractor. On/off options are now checked.
 - Plasmid references were matched by prefix (`pFS_045` could pick `pFS_0453`).
 - `bowtie2-build` errors were ignored.
+- Counting skipped, without a message, every feature that lacks the attribute
+  named in `genomefeatureid` / `plasmidfeatureid`, e.g. plasmid GFFs exported
+  from Geneious with `Name=` but no `gene=`. Such features now take it from
+  `Name`, `gene`, `locus_tag` or `ID`, in a copy of the GFF in
+  `intermediates/gff/`; the reference files are not changed. (Idea and first
+  version: Alexander Klotz.)
 - `spacer_counts_merge` asked Slurm for 2 GB and 15 minutes, too little to merge
   the counts of many samples; it now asks for 32 GB and 24 hours (Alexander Klotz).
 - The run summary that `run_recordseq.sh` writes (`status/diagnosis_summary.txt`)

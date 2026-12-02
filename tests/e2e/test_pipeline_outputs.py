@@ -56,8 +56,11 @@ def features(gff, ftype, id_attr):
             if len(c) < 9 or c[2] != ftype:
                 continue
             attrs = dict(a.split("=", 1) for a in c[8].split(";") if "=" in a)
-            if id_attr in attrs:
-                out[attrs[id_attr]].append((int(float(c[3])), int(float(c[4]))))
+            # as the pipeline counts it: without id_attr, the first of Name, gene, locus_tag, ID
+            fid = attrs.get(id_attr) or next(
+                (attrs[k] for k in ("Name", "gene", "locus_tag", "ID") if attrs.get(k)), None)
+            if fid:
+                out[fid].append((int(float(c[3])), int(float(c[4]))))
     return out
 
 

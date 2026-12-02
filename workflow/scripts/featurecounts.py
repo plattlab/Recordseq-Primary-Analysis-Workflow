@@ -4,7 +4,7 @@
 # It handles UMI-deduplicated and raw reads, as well as TU-based counting if enabled.
 # Used in rules: featurecounts
 
-from utilities import execute_command, execute_command_argv, find_plasmid_reference
+from utilities import execute_command, execute_command_argv, find_plasmid_reference, gff_with_feature_ids
 import argparse
 import os
 from collections import defaultdict
@@ -20,6 +20,9 @@ def run_featurecounts(annotation, feature, feature_id, bams, out_txt, threads, f
     single argument, capped at 128 KiB on Linux, which the BAM paths of a
     ~1000-sample run exceed.
     """
+    annotation = gff_with_feature_ids(
+        annotation, feature, feature_id, os.path.join(experiment, "intermediates", "gff")
+    )
     cmd = ["featureCounts", "-M", "-O"]
     if fraction:
         cmd.append("--fraction")
