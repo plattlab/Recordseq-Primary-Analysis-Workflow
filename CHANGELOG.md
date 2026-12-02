@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (planned v1.0.1)
+## v1.0.1 (2026-12-02)
 
 Bug fixes on top of the version published in Bioinformatics, plus pinned
 software and automated tests. No new analysis features.
