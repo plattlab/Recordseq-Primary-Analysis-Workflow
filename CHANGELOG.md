@@ -57,6 +57,8 @@ software and automated tests. No new analysis features.
   not a multiple of 10 crashed the extractor. On/off options are now checked.
 - Plasmid references were matched by prefix (`pFS_045` could pick `pFS_0453`).
 - `bowtie2-build` errors were ignored.
+- `spacer_counts_merge` asked Slurm for 2 GB and 15 minutes, too little to merge
+  the counts of many samples; it now asks for 32 GB and 24 hours (Alexander Klotz).
 - The run summary that `run_recordseq.sh` writes (`status/diagnosis_summary.txt`)
   took the run's samples from a `fastqs/` folder inside `experimentfolder`.
   With `datafolder` anywhere else it listed no samples (`Samples: 0`), so a

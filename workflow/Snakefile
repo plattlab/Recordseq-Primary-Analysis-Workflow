@@ -309,8 +309,8 @@ rule spacer_counts_merge:
     log:
         EXPERIMENT + "/slurm/_aggregate.spacerCountsMerge.log"
     resources:
-        mem_mb_per_cpu = 2000,
-        runtime = 15
+        mem_mb_per_cpu = 32768,  # one CPU, so this is all its memory
+        runtime = 1440
     conda:
         "envs/spacerExtractor.yml"
     envmodules:
