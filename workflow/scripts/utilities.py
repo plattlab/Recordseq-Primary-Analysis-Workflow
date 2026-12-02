@@ -12,6 +12,9 @@ import os
 import subprocess
 from collections import Counter
 
+# Defined once: creating it per read in editSpacer_WFA took over half the extraction time.
+Match = collections.namedtuple("Match", ["start", "end", "dist"])
+
 
 class PatternBoundExtractor:
     # Florian Hugi 2025
@@ -317,13 +320,14 @@ class PatternBoundExtractor:
         full_ends = []  
         patternfull_found = 0  
 
-        matches = list(re.finditer(self.patternfull, L))
-        for match in matches:
-            full_start = match.start()
-            full_end = match.end()
-            full_starts.append(full_start)
-            full_ends.append(full_end)
+        # The full repeat is a literal sequence: str.find gives the same
+        # non-overlapping, left-to-right matches as re.finditer, but faster.
+        pos = L.find(self.patternfull) if self.patternfull else -1
+        while pos != -1:
+            full_starts.append(pos)
+            full_ends.append(pos + len(self.patternfull))
             patternfull_found += 1
+            pos = L.find(self.patternfull, pos + len(self.patternfull))
 
         intervals_active = True
         while (
@@ -840,7 +844,6 @@ def editSpacer_WFA(
     """
     Uses the WFA2 aligner to find the first and second repeat in the read and extract the spacer sequence between them.
     """
-    Match = collections.namedtuple("Match", ["start", "end", "dist"])
     findDR1 = read.find(firstRepeat)
     firstMatch = ""
     spacerStart = ""

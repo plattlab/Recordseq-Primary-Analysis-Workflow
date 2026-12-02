@@ -65,6 +65,10 @@ software and automated tests. No new analysis features.
 
 ### Changed
 
+- Spacer extraction is about 4.5 times faster (Alexander Klotz): a record type
+  was created anew for every read, and the full repeat is now found with a
+  plain string search. On the example data, 5.7 million reads take 2.6 instead
+  of 12 minutes, and the output is byte-identical.
 - `infofile` and `debug` had no effect (the extractor compared a boolean with
   "on"). They work now. Because `debug: "on"` writes large files, the shipped
   configs now default to `debug: "off"`; this also stops the unmapped-spacer
