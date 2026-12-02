@@ -1,6 +1,6 @@
 # Primary Analysis Workflow
 
-This repository provides a Snakemake-based primary analysis workflow for processing Record-seq sequencing data and generating count tables. It is part of the computational framework described in: **"An End-To-End Computational Framework for 'Record-seq' Transcriptional Recording Data"** (doi placeholder).
+This repository provides a Snakemake-based primary analysis workflow for processing Record-seq sequencing data and generating count tables. It is part of the computational framework described in: **An end-to-end computational framework for "Record-seq" transcriptional recording data**, *Bioinformatics* 42 (Supplement 2), btag479 (2026), [doi:10.1093/bioinformatics/btag479](https://doi.org/10.1093/bioinformatics/btag479).
 
 - Authors: Florian Hugi ([ORCID: 0009-0006-4840-0638](https://orcid.org/0009-0006-4840-0638)), Tanmay Tanna ([ORCID: 0000-0002-1150-0188](https://orcid.org/0000-0002-1150-0188))
 
@@ -27,8 +27,8 @@ This workflow processes raw Record-seq FASTQ files through spacer extraction, al
 Clone this repository and navigate into it:
 
 ```bash
-git clone https://github.com/plattlab/placeholder.git
-cd placeholder
+git clone https://github.com/plattlab/Recordseq-Primary-Analysis-Workflow.git
+cd Recordseq-Primary-Analysis-Workflow
 ```
 
 Alternatively, download the repository as a zip file (click "Code" → "Download Zip") and unzip it.
@@ -298,6 +298,17 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
 
 Please cite the following publication when using this workflow:
 
-> **"An End-To-End Computational Framework for 'Record-seq' Transcriptional Recording Data"**
-> *Journal placeholder*
-> doi placeholder
+> Hugi F, Tanna T, Platt RJ. **An end-to-end computational framework for "Record-seq" transcriptional recording data.** *Bioinformatics* 42 (Supplement 2): btag479 (2026). [doi:10.1093/bioinformatics/btag479](https://doi.org/10.1093/bioinformatics/btag479)
+
+```bibtex
+@article{hugi2026recordseq,
+  author  = {Hugi, Florian and Tanna, Tanmay and Platt, Randall J.},
+  title   = {An end-to-end computational framework for ``Record-seq'' transcriptional recording data},
+  journal = {Bioinformatics},
+  volume  = {42},
+  number  = {Supplement\_2},
+  pages   = {btag479},
+  year    = {2026},
+  doi     = {10.1093/bioinformatics/btag479}
+}
+```

@@ -2,8 +2,9 @@
 
 ## v1.0.1 (2026-12-02)
 
-Bug fixes on top of the version published in Bioinformatics, plus pinned
-software and automated tests. No new analysis features.
+Bug fixes on top of the version published in Bioinformatics
+([doi:10.1093/bioinformatics/btag479](https://doi.org/10.1093/bioinformatics/btag479)),
+plus pinned software and automated tests. No new analysis features.
 
 ### Results that change
 
