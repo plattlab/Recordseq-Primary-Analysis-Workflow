@@ -1,7 +1,0 @@
-name: aggregate
-channels:
-  - bioconda
-  - conda-forge
-dependencies:
-  - python
-

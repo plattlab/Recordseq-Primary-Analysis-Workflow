@@ -173,14 +173,10 @@ if multi_spacer_require_LBC == "off":
 else:
     keep_multiple_without_LBC = False
 
-if infoFile == "on":
-    output_info_file = True
-else:
-    output_info_file = False
-if waste == "on":
-    output_waste_reads = True
-else:
-    output_waste_reads = False
+# infoFile and waste are already booleans (args.* == "on" above); comparing
+# them with "on" again was always False, so these outputs were never written.
+output_info_file = infoFile
+output_waste_reads = waste
 
 
 extractor = PatternBoundExtractor(

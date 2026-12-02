@@ -36,4 +36,4 @@ tu: "on" # set to "off" to skip transcriptional unit based analysis - only works
 tu_version: "V2" # version of TU reference to use
 # V1: full list of TUs (a gene/operon with N promoters appears N times)
 # V2: collapsed list of TUs (a gene/operon with N promoters appears only once in its longest form) 
-debug: "on" # set to "on" to generate non-LBC, LBC but no spacer and non-aligning spacer files for each sample
+debug: "off" # set to "on" to also write, per sample, the reads without LBC, the reads with LBC but no spacer, and the spacers that do not align (large: about one more copy of the input)

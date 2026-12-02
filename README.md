@@ -12,7 +12,9 @@ This repository provides a Snakemake-based primary analysis workflow for process
 4. [Run Results and Diagnostics](#run-results-and-diagnostics)
 5. [Sample Data](#sample-data)
 6. [Record-seq Data Download](#record-seq-data-download)
-7. [Citation](#citation)
+7. [Software Versions](#software-versions)
+8. [Testing](#testing)
+9. [Citation](#citation)
 
 ## Framework Description
 
@@ -34,7 +36,7 @@ Alternatively, download the repository as a zip file (click "Code" → "Download
 Open `config/config.yaml` and set the following options:
 
 - `genome` — genome ID of your genome reference
-- `plasmid` — plasmid ID
+- `plasmid` — plasmid ID(s), separated by commas. A sample uses the plasmid whose name occurs in the sample name (the longest such name if several do), otherwise the first one. The plasmid reference folder must have exactly that name.
 - `genomepath` — path to your genome directory
 - `experimentfolder` — directory where results will be written
 - `datafolder` — directory containing your `.fastq.gz` input files
@@ -50,15 +52,17 @@ Open `config/config.yaml` and set the following options:
 - `umilength` — length of the UMI sequence
 - `max_expected_spacers_per_read` — maximum number of spacers per read
 - `thresholds: min_raw_reads` — minimum reads in a FASTQ file to be considered valid
-- `skip_deduplication` — deduplicate unique spacers before alignment (`true` or `false`)
+- `skip_deduplication` — `false` (default) aligns each distinct spacer sequence once (`unique.fasta`) and then keeps one alignment per contig, strand, start and length, so the count matrices count distinct spacer positions; `true` aligns every extracted spacer (`all.fasta`) without deduplication, so they count occurrences. With `umi` on, the position deduplication is not applied either way (see `outputs_umi/` for UMI-based counts).
 - `count_spacer_occurence` — count occurrences of each unique spacer (`on` or `off`)
-- `infofile` — generate per sample info file (`on` or `off`)
+- `infofile` — write a per-sample table of unique spacers with length and GC content (`on` or `off`)
 - `mergelanes` — merge sequencing lanes (`on` or `off`)
-- `lane_pattern` — pattern in file names corresponding to lane information
+- `lane_pattern` — how lane numbers appear in file names, e.g. `_LX`, where `X` stands for the lane number. Files such as `S1_L001.fastq.gz` and `S1_L002.fastq.gz` become sample `S1`; they are merged into `experimentfolder/intermediates/mergedFastqs/`, and the files in `datafolder` are left as they are.
 - `multi_spacer_require_LBC` — reads with multiple spacer require LBC (`on` or `off`)
 - `tu` — transcription unit (TU)-based analysis (`on` or `off`)
 - `tu_version` — TU reference version: `V1`, `V2`
-- `debug` — generate extended spacer files for debugging (`on` or `off`)
+- `debug` — write debugging files (`on` or `off`, default `off`): per sample the reads without LBC, the reads with LBC but no spacer, and the spacers that do not align. These are large (about one more copy of the input).
+
+On/off options take `"on"` or `"off"`; `true`/`false` and unquoted `on`/`off` work too. Any other value stops the run with an error.
 
 
 Your genome directory must contain subdirectories for each reference (genome and plasmids), with each subdirectory and its `.fasta` and `.gff3` files named after the reference.
@@ -93,11 +97,13 @@ mamba create -n snakemake_env -c conda-forge -c bioconda python=3.11.6 snakemake
 conda activate snakemake_env
 ```
 
-Install the additional Python dependencies:
+Install the additional Python dependency needed by Snakemake. The tools the rules use, including pywfa 0.5.1, come from the pinned conda environments in `workflow/envs/`, which Snakemake creates on the first run with `--use-conda`:
 
 ```bash
-python -m pip install pywfa fuzzysearch pulp==2.7
+python -m pip install pulp==2.7
 ```
+
+If Python packages were installed with `pip install --user` for the same Python version (common on clusters such as Euler), run `export PYTHONNOUSERSITE=1` before starting the pipeline with `--use-conda`. Otherwise those packages are used instead of the pinned ones in the conda environments, and pip may even skip installing pywfa into an environment because it finds your copy.
 
 Navigate to the repository directory and do a dry run to validate the config:
 
@@ -114,6 +120,8 @@ Start the pipeline:
   --cores 4 --keep-going -p
 ```
 
+On Apple Silicon (M1/M2/M3), bowtie2 2.5.1, samtools 1.17 and subread 2.0.6 exist only as Intel builds. Put `CONDA_SUBDIR=osx-64` in front of the command above so that the environments are created as Intel builds, which run through Rosetta.
+
 ## Run Results and Diagnostics
 
 After each run finishes, the pipeline writes outputs, status information, and diagnostic logs into your `experimentfolder`. The most important locations are:
@@ -124,17 +132,17 @@ After each run finishes, the pipeline writes outputs, status information, and di
     - `unique.fasta`: spacers collapsed by sequence identity.
     - `LBC.txt`: all library barcode sequences found with counts.
     - `multiple.fasta`: reads where multiple spacers were extracted.
-    - `spacer_counts.tsv.gz`: unique extracted spacer sequences and their counts (only if `count_spacer_occurence` is on).
-    - `aggregate/`: contains `spacer_counts_merged.tsv.gz` merging spacer count info across files (only if `count_spacer_occurence` is on).
+    - `spacer_counts.tsv.gz`: unique extracted spacer sequences with `n_reads` (the number of reads in which the spacer is the first, i.e. newest, spacer) and `n_umis` (the number of distinct UMIs for it, if `umi` is on); only if `count_spacer_occurence` is on. `unique.fasta` headers end in `_rep_N`, the number of occurrences at any position in the read.
+    - `summaryStats.txt` and, if `umi` is on, `umiStats.txt`: one line of extraction statistics per file.
+    - `_aggregate/`: contains `spacer_counts.merged.tsv.gz` merging spacer count info across files (only if `count_spacer_occurence` is on).
   - `alignments/`: BAM/FASTA files for alignments to genome (`genomeBams/`, `genomeFastas/`) and plasmids (`plasmidBams/`, `plasmidFastas/`), plus merged files (`mergedBams/`, `mergedSams/`).
   - `countsMatrices/`: main feature count outputs.
     - **`genomeCounts.txt`** (or **`genomeCounts_TU.txt`** with TU option): main count matrices.
-    - `contaminationStats.txt` (if `checkcontamination` is on): contamination sequence occurrence counts and percentages.
     - `genomeCounts.txt.summary`: read assignment statistics.
     - Per-plasmid count and summary files.
     - **`summaryStats.txt`**: per-file statistics (reads, reads without LBC, extracted/unique/multiple spacers, spacers aligned to genome/plasmid).
-- `outputs_umi/` (if `umi` is on) — equivalent to `outputs/` but containing UMI-deduplicated data.
-- `intermediates/` — intermediate FASTQ/FASTA files from trimming and conversion steps.
+- `outputs_umi/` (if `umi` is on) — equivalent to `outputs/` but containing UMI-deduplicated data: copies of the `.umi.fasta` files in `spacers/`, UMI-specific BAM files in `alignments/`, and UMI-deduplicated count matrices in `countsMatrices/`.
+- `intermediates/` — intermediate FASTQ/FASTA files from lane merging, trimming and conversion steps, and `samples.txt`, the samples of the run.
 - `status/` — per-sample status TSVs and overall run summaries.
 
 Within `status/` you will always find:
@@ -271,6 +279,20 @@ After the primary analysis finishes, you can perform downstream/secondary analys
 * **[Secondary Analysis Package](https://github.com/plattlab/recoRdseq)**
 
 `recoRdseq` already ships with **count matrices and metadata for this exact example dataset**, and the full downstream analysis workflow is demonstrated in the package vignette. This means you can also explore the secondary analysis **without** rerunning the primary pipeline if you just want to reproduce/inspect the example results.
+
+## Software Versions
+
+All conda environments in `workflow/envs/` pin exact versions, the same as the Euler modules in `workflow/Snakefile`: python 3.11.6 (3.10.14 in the alignment environment, because bioconda's bowtie2 2.5.1 needs Python ≤ 3.10), bowtie2 2.5.1, samtools 1.17, subread 2.0.6 (featureCounts), fastqc 0.12.1, trimmomatic 0.39, seqtk 1.4, pandas 2.2.3 and pywfa 0.5.1. Change a version only in a commit of its own, after comparing the outputs of both versions (see Testing). The extractor log (`slurm/{sample}.spacerExtractor.log`) records which pywfa was used.
+
+pywfa is compiled for the CPU of the machine its environment is created on. On a cluster with different node types, create the conda environments on the node type the jobs run on, for example with `--conda-create-envs-only` in a job there; otherwise the extractor can stop with "Illegal instruction".
+
+Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## Testing
+
+- `tests/unit/`: unit tests of single functions and scripts. `python -m pytest -q tests/unit` (the extractor tests need `pywfa==0.5.1`).
+- `.test/run_e2e.sh`: runs the whole pipeline on simulated reads, once with UMIs off and once on, and checks every output table against the simulation truth. See `.test/README.md`.
+- `.github/workflows/tests.yml` runs both on GitHub for every push and pull request.
 
 ## Citation
 

@@ -4,7 +4,6 @@
 # including lane merging, path creation, and sequence extraction classes.
 # Used in rules: merge_lanes, create_paths, spacer_extractor, bowtie_alignment
 
-from pywfa import WavefrontAligner
 import collections
 from collections import defaultdict
 import csv
@@ -12,6 +11,9 @@ import re
 import os
 import subprocess
 from collections import Counter
+
+# Defined once: creating it per read in editSpacer_WFA took over half the extraction time.
+Match = collections.namedtuple("Match", ["start", "end", "dist"])
 
 
 class PatternBoundExtractor:
@@ -318,13 +320,14 @@ class PatternBoundExtractor:
         full_ends = []  
         patternfull_found = 0  
 
-        matches = list(re.finditer(self.patternfull, L))
-        for match in matches:
-            full_start = match.start()
-            full_end = match.end()
-            full_starts.append(full_start)
-            full_ends.append(full_end)
+        # The full repeat is a literal sequence: str.find gives the same
+        # non-overlapping, left-to-right matches as re.finditer, but faster.
+        pos = L.find(self.patternfull) if self.patternfull else -1
+        while pos != -1:
+            full_starts.append(pos)
+            full_ends.append(pos + len(self.patternfull))
             patternfull_found += 1
+            pos = L.find(self.patternfull, pos + len(self.patternfull))
 
         intervals_active = True
         while (
@@ -400,9 +403,9 @@ class PatternBoundExtractor:
                         self.nonLBCReads += 1
                     return [], False
         else:
-            if self.return_stats:
-                self.multisequenceReads += 1
-
+            # multisequenceReads counts reads with more than one extracted
+            # spacer; it is incremented in extract_sequences. Counting here too
+            # added every read that merely contains a full repeat.
             if LBC_check and not self.keep_multiple_without_LBC:
                 keep_read = self.check_LBC(L)
                 if not keep_read:
@@ -691,7 +694,6 @@ class PatternBoundExtractor:
             self.rawReads = 0
             self.sequenceReads = 0
             self.multisequenceReads = 0
-            self.multisequenceReads = 0
 
         self.nonLBCReads = 0
         self.D = {}
@@ -717,7 +719,7 @@ class PatternBoundExtractor:
         for sq in self.UniqueSpacersUMI:
             for readname in self.UniqueSpacersUMI[sq].values():
                 self.UniqueAcquisitionsUMI += 1
-                if "_1" in readname:
+                if readname.endswith("_1"):  # process_UMI_sequences appends _<n spacers>
                     self.UniqueSingleSequenceUMI += 1
                 else:
                     self.UniqueMultiSequenceUMI += 1
@@ -730,18 +732,17 @@ class PatternBoundExtractor:
                             self.U.write(f"{readname}_spacerPosition_{index}\n{spcr}\n")
 
         if self.output_info_file:
-            for umi, spacers in self.UMISpacers.items():
-                for spcr, count in spacers:
-                    gc_content = (
-                        (Counter(spcr)["G"] + Counter(spcr)["C"]) * 100 / len(spcr)
-                    )
-                    if "_" not in spcr:
-                        self.UGC.write(
-                            f"{spcr}\t{umi}\t{len(spcr)}\t{round(gc_content, 2)}\t{count}\n"
+            # UMISpacers: {umi: {"len_buckets": {length: {"counts": {key: count}}}}};
+            # key is one spacer, or the spacers of a read joined with "_"
+            for umi, umi_obj in self.UMISpacers.items():
+                for bucket in umi_obj["len_buckets"].values():
+                    for spcr, count in bucket["counts"].items():
+                        bases = spcr.replace("_", "")
+                        gc_content = (
+                            (bases.count("G") + bases.count("C")) * 100 / len(bases)
                         )
-                    else:
                         self.UGC.write(
-                            f"{spcr}\t{umi}\t{len(spcr) - 1}\t{round(gc_content, 2)}\t{count}\n"
+                            f"{spcr}\t{umi}\t{len(bases)}\t{round(gc_content, 2)}\t{count}\n"
                         )
 
         if self.return_stats and self.umis_used:
@@ -755,35 +756,48 @@ class PatternBoundExtractor:
             self.UGC.close()
 
 
+def plasmid_name_variants(plasmid):
+    """
+    The plasmid name as configured and its variant with/without the
+    underscore between letters and digits ("pFS_0453" <-> "pFS0453").
+    """
+    if "_" in plasmid:
+        alt = plasmid.split("_")[0] + plasmid.split("_")[1]
+    else:
+        alt = "_".join(re.findall(r"\d+|\D+", plasmid))
+    return [plasmid, alt]
+
+
 def find_plasmid_reference(plasmids, sample, genomepath):
-    
-    plasmidlist = [plasmid.strip() for plasmid in plasmids.split(",")]
-    plasmid_alt = dict()
-    for plasmid in plasmidlist:
-        if "_" in plasmid:
-            plasmid_alt[plasmid] = plasmid.split("_")[0] + plasmid.split("_")[1]
-        else:
-            plasmid_alt[plasmid] = "_".join(re.findall("\d+|\D+", plasmid))
-    plasmid = None
-    pl = plasmidlist[0]  
+    """
+    Returns the plasmid reference folder name for a sample, or None.
+
+    The plasmid is the configured one whose name (or underscore variant)
+    occurs in the sample name; if several do, the longest name wins, so
+    pFS_045 cannot capture pFS_0453 samples. Without a match the first
+    configured plasmid is used. The reference folder must be named exactly
+    like the plasmid (or its variant), as prepare_bowtie_indices expects;
+    prefix matches such as pFS_04531 for pFS_0453 are not accepted.
+    """
+    plasmidlist = [plasmid.strip() for plasmid in plasmids.split(",") if plasmid.strip()]
+    if not plasmidlist:
+        return None
+
+    pl = plasmidlist[0]
+    best = -1
     for p in plasmidlist:
-        if p in sample:
-            pl = p
-        if plasmid_alt[p] in sample:
-            pl = p
-    references = [f for f in os.listdir(genomepath)]
-    for plas in references:
-        if plas.startswith(pl):
-            plasmid = plas
-            break
-        if plas.startswith(plasmid_alt[pl]):
-            plasmid = plas
-            break
-    if not plasmid:
-        print(
-            f"Plasmid reference not found for sample {sample}; proceeding with genome only"
-        )
-    return plasmid
+        for name in plasmid_name_variants(p):
+            if name in sample and len(name) > best:
+                pl, best = p, len(name)
+
+    for name in plasmid_name_variants(pl):
+        if os.path.isdir(os.path.join(genomepath, name)):
+            return name
+
+    print(
+        f"Plasmid reference not found for sample {sample}; proceeding with genome only"
+    )
+    return None
 
 
 def identify_lbc(DR1, DRFULL, input_file, output_file):
@@ -830,7 +844,6 @@ def editSpacer_WFA(
     """
     Uses the WFA2 aligner to find the first and second repeat in the read and extract the spacer sequence between them.
     """
-    Match = collections.namedtuple("Match", ["start", "end", "dist"])
     findDR1 = read.find(firstRepeat)
     firstMatch = ""
     spacerStart = ""
@@ -884,8 +897,16 @@ def construct_aligners(pattern, min_text_length, max_text_length):
     Constructs WFA2 aligner objects based on a minimal and maximal length of the read where a spacer is searched.
     """
 
+    # Imported here, not at the top of the module: only the spacer extractor
+    # aligns, so the Snakefile and the alignment/counting scripts that use
+    # other helpers from this module do not need pywfa installed.
+    from pywfa import WavefrontAligner
+
     aligner_dict = {}
-    for length in range(min_text_length, max_text_length + 1, 10):
+    # Reads are looked up by (length // 10) * 10, so the bins must start at a
+    # multiple of 10; starting at min_text_length gave a KeyError for any
+    # min_read_length that is not one.
+    for length in range((min_text_length // 10) * 10, max_text_length + 1, 10):
         aligner = WavefrontAligner(
             pattern,
             gap_opening=4,
@@ -977,11 +998,8 @@ def create_bowtie_index(fasta_file, index_output):
     """
 
     command = ["bowtie2-build", fasta_file, index_output]
-    try:
-        subprocess.run(command, check=True)
-        print(f"Bowtie2 index created for {fasta_file}")
-    except subprocess.CalledProcessError as e:
-        print(f"Error creating Bowtie2 index for {fasta_file}: {e}")
+    subprocess.run(command, check=True)  # a failed build must stop the run
+    print(f"Bowtie2 index created for {fasta_file}")
 
 
 def check_file_exists(file_path, file_type):
@@ -993,65 +1011,109 @@ def check_file_exists(file_path, file_type):
 
 def SE_reads_rmdup(inFile, outFile):
     """
-    Removes duplicate reads (same start coordinate and sequence length) from a SAM file.
-    """    
-    if ".sam" in inFile:
-        with open(inFile, mode="r") as F, open(outFile, mode="w") as G:
-            alignments = {}
+    Removes duplicate alignments from a SAM file, keeping the first record for
+    each (reference, strand, start coordinate, sequence length).
 
-            for L in F: 
-                if "@" in L:  
-                    G.write(L)
-                    continue
-                start_coord = L.split("\t")[3]
-                seq = L.split("\t")[9]
-
-                if start_coord in alignments:
-                    if len(seq) in alignments[start_coord]:
-                        continue
-                    else:
-                        alignments[start_coord].append(len(seq))
-                        G.write(L)
-                else:
-                    alignments[start_coord] = [len(seq)]
-                    G.write(L)
-    else:
-        print("Invalid input file!")
-
-
-def merge_lanes(DATAPATH, pattern_str):
+    Reference and strand are part of the key because the same start coordinate
+    on another contig (e.g. genome vs plasmid) or on the other strand is a
+    different spacer. Header lines are the lines that start with "@"; a read
+    name may contain "@" too.
     """
-    Merges FASTQ files from different lanes based on a sample prefix and lane pattern.
-    """    
-  
-    regex_pattern = pattern_str.replace("X", r"\d")
+    if ".sam" not in inFile:
+        raise ValueError(f"SE_reads_rmdup expects a SAM file, got: {inFile}")
 
-    all_files = [f for f in os.listdir(DATAPATH) if f.endswith(".fastq.gz")]
+    with open(inFile, mode="r") as F, open(outFile, mode="w") as G:
+        seen = set()
 
-    sample_prefixes = set()
-    for f in all_files:
-        match = re.search(regex_pattern, f)
-        if match:
-            prefix = f[: match.start()]
-            sample_prefixes.add(prefix)
+        for L in F:
+            if L.startswith("@"):
+                G.write(L)
+                continue
+            fields = L.split("\t")
+            reference = fields[2]
+            strand = int(fields[1]) & 16  # 16 = read aligned to the reverse strand
+            start_coord = fields[3]
+            seq_length = len(fields[9])
 
-    if not sample_prefixes:
-        print("No files matching the pattern were found.")
-        return
+            key = (reference, strand, start_coord, seq_length)
+            if key in seen:
+                continue
+            seen.add(key)
+            G.write(L)
 
-    for prefix in sample_prefixes:
-        matching_files = [
-            os.path.join(DATAPATH, f)
-            for f in all_files
-            if f.startswith(prefix) and re.search(regex_pattern, f)
-        ]
 
-        if len(matching_files) > 1:
-            merged_string = " ".join(matching_files)
-            output_file = os.path.join(DATAPATH, f"{prefix}.fastq.gz")
+def on_off(value, key="value"):
+    """
+    Normalises an on/off config switch to "on" or "off". Accepts the strings
+    on/off/true/false/yes/no/1/0 and booleans, which is what YAML makes of
+    unquoted on/off/true/false. Anything else raises instead of silently
+    behaving like one of the two.
+    """
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    v = str(value).strip().lower()
+    if v in ("on", "true", "yes", "1"):
+        return "on"
+    if v in ("off", "false", "no", "0"):
+        return "off"
+    raise ValueError(f'config: {key} must be "on" or "off", got {value!r}')
 
-            cmd = f"cat {merged_string} > {output_file} && rm {merged_string}"
-            os.system(cmd)
+
+def lane_regex(pattern_str):
+    """
+    Turns a lane pattern such as "_LX" into a regex; "X" or "x" stands for the
+    lane number ("_L001" and "_L1" both match "_LX").
+    """
+    return re.compile(
+        "".join(r"\d+" if c in "Xx" else re.escape(c) for c in pattern_str)
+    )
+
+
+def find_lane_groups(DATAPATH, pattern_str):
+    """
+    Finds the per-lane FASTQ files in DATAPATH that belong to the same sample.
+
+    Returns {sample: [lane files, sorted]} for every sample with two or more
+    lane files. The sample name is the file name up to the last lane token,
+    e.g. "Name_S1_L001_R1_001.fastq.gz" and "Name_S1_L002_R1_001.fastq.gz"
+    become sample "Name_S1". Files are grouped by the exact name before and
+    after the lane token, so "S1_L001" and "S10_L001" stay apart and R1 and R2
+    files are never put together.
+
+    Nothing is written or deleted; the Snakefile merges each group in the
+    merge_lanes rule.
+    """
+    regex = lane_regex(pattern_str)
+    groups = defaultdict(list)  # (prefix, suffix) -> files
+
+    for f in sorted(os.listdir(DATAPATH)):
+        if not f.endswith(".fastq.gz"):
+            continue
+        matches = list(regex.finditer(f[: -len(".fastq.gz")]))
+        if not matches:
+            continue
+        m = matches[-1]
+        groups[(f[: m.start()], f[m.end() :])].append(os.path.join(DATAPATH, f))
+
+    lane_groups = {}
+    for (prefix, suffix), files in groups.items():
+        if len(files) < 2:
+            continue  # a single lane file is used as it is, under its own name
+        if prefix in lane_groups:
+            raise ValueError(
+                f"Lane files of sample '{prefix}' differ after the lane token "
+                f"(e.g. '{suffix}'); this happens when R1 and R2 files are both "
+                f"in datafolder. The pipeline uses single-end reads: move the "
+                f"other files out of {DATAPATH} or set mergelanes to \"off\"."
+            )
+        if os.path.exists(os.path.join(DATAPATH, prefix + ".fastq.gz")):
+            raise ValueError(
+                f"{DATAPATH} contains both {prefix}.fastq.gz and per-lane files "
+                f"for it ({os.path.basename(files[0])}, ...). Remove one of them."
+            )
+        lane_groups[prefix] = files
+
+    return lane_groups
 
 
 def create_paths(EXPERIMENT, UMI):
@@ -1164,7 +1226,7 @@ def create_paths(EXPERIMENT, UMI):
             + '"'
             + ">"
             + EXPERIMENT
-            + "/outputs_umi/spacers/umiStats.txt"
+            + "/outputs/spacers/umiStats.txt"
         )
         umiCountStatsheader = str(
             "echo"
@@ -1180,7 +1242,8 @@ def create_paths(EXPERIMENT, UMI):
             + EXPERIMENT
             + "/outputs_umi/countsMatrices/totalCounts.txt"
         )
-        if not os.path.isfile(EXPERIMENT + "/outputs_umi/spacers/umiStats.txt"):
+        # the extractor appends one line per sample to outputs/spacers/umiStats.txt
+        if not os.path.isfile(EXPERIMENT + "/outputs/spacers/umiStats.txt"):
             os.system(umiStatsheader)
 
         if not os.path.isfile(
@@ -1193,3 +1256,128 @@ def execute_command(command):
     Executes a shell command and checks for errors.
     """    
     subprocess.run(command, shell=True, check=True)
+
+
+def execute_command_argv(args):
+    """
+    Executes a command given as an argv list (no shell), and checks for errors.
+
+    Use this instead of execute_command() whenever the command includes a long,
+    variable-length list of arguments (e.g. hundreds/thousands of BAM paths for
+    featureCounts) — execute_command()'s shell=True wraps the whole command as
+    ONE string passed to `/bin/sh -c`, and that single argument is capped at
+    MAX_ARG_STRLEN (128 KiB on Linux) regardless of the much larger aggregate
+    ARG_MAX. Passing argv as a real list keeps each path its own argv entry,
+    avoiding that per-argument cap. (This bit a 938-sample run: the joined BAM
+    list alone was 127,351 bytes, just under the 131,072-byte limit; plasmid
+    BAM lists were larger still and failed outright with "Argument list too
+    long".)
+    """
+    subprocess.run(args, check=True)
+
+
+def bam_to_fasta(bam, fasta):
+    """
+    Writes the primary alignments in `bam` to `fasta`, one record per
+    alignment, in read orientation (reverse-strand alignments are
+    reverse-complemented, as samtools fasta does), and returns their number.
+
+    samtools fasta is not used because it treats consecutive records with the
+    same name as one read. Spacers from the same sequencing read share that
+    read's name, and after sorting two of them can be neighbours, so samtools
+    fasta dropped one, and the genome/plasmid counts in totalCounts.txt,
+    counted from its output, were too low.
+    """
+    complement = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+    n = 0
+    with subprocess.Popen(
+        ["samtools", "view", "-F", "0x900", bam], stdout=subprocess.PIPE, text=True
+    ) as proc, open(fasta, "w") as out:
+        for line in proc.stdout:
+            fields = line.split("\t", 10)
+            seq = fields[9]
+            if int(fields[1]) & 16:
+                seq = seq.translate(complement)[::-1]
+            out.write(f">{fields[0]}\n{seq}\n")
+            n += 1
+    if proc.returncode != 0:
+        raise subprocess.CalledProcessError(proc.returncode, ["samtools", "view", bam])
+    return n
+
+
+def sanitize_filename_part(name):
+    """
+    Replaces characters that are unsafe inside a filename with underscores.
+    """
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", name)
+
+
+def split_bam_by_reference(merged_bam, references, out_bam, part_prefix):
+    """
+    Extracts each reference sequence of merged_bam into its own BAM, merges
+    those into out_bam, and deletes the per-reference parts.
+
+    Reference names come from the FASTA headers, so they can contain anything
+    the person who built the reference typed, parentheses included (e.g.
+    'pXYZ_(map)'), and passing those through execute_command()'s shell=True
+    made /bin/sh abort with
+    'Syntax error: "(" unexpected'. check=True then killed the whole alignment
+    script, so every affected sample lost its plasmid BAM, its genome BAM index
+    and its totalCounts row - and because featurecounts.py inner-joins
+    totalCounts into summaryStats, those samples vanished from the results with
+    no error anywhere near the output. Hence argv everywhere here (no shell),
+    and sanitized names for the part files.
+
+    Building the part list explicitly rather than globbing '{sample}.*.bam' also
+    means a leftover part from an earlier crashed run cannot be merged into this
+    run's output.
+    """
+    parts = []
+    for reference in references:
+        part = f"{part_prefix}.{sanitize_filename_part(reference)}.bam"
+        execute_command_argv(
+            ["samtools", "view", "-b", "-o", part, merged_bam, reference]
+        )
+        parts.append(part)
+    execute_command_argv(["samtools", "merge", "-f", "-o", out_bam] + parts)
+    for part in parts:
+        os.remove(part)
+
+
+GFF_ID_FALLBACKS = ("Name", "gene", "locus_tag", "ID")
+
+
+def gff_with_feature_ids(gff, feature, feature_id, out_dir):
+    """
+    featureCounts silently skips every `feature` line that lacks the attribute
+    it groups by (-g `feature_id`), e.g. GFFs exported from Geneious with Name=
+    but no gene=. Returns `gff` itself if no line lacks it; otherwise a copy in
+    `out_dir` in which it is taken from Name, gene, locus_tag or ID (the first
+    one present). The reference file is never changed.
+    """
+    lines, filled, unnamed = [], 0, 0
+    with open(gff) as f:
+        for line in f:
+            cols = line.rstrip("\n").split("\t")
+            if len(cols) == 9 and cols[2] == feature:
+                attrs = dict(a.strip().split("=", 1) for a in cols[8].split(";") if "=" in a)
+                if not attrs.get(feature_id):
+                    value = next((attrs[k] for k in GFF_ID_FALLBACKS if k != feature_id and attrs.get(k)), None)
+                    if value is None:
+                        unnamed += 1
+                    else:
+                        cols[8] = cols[8].rstrip(";") + f";{feature_id}={value}"
+                        line, filled = "\t".join(cols) + "\n", filled + 1
+            lines.append(line)
+    if unnamed:
+        print(f"Warning: {unnamed} {feature} features in {gff} have none of the attributes "
+              f"{feature_id}, {', '.join(GFF_ID_FALLBACKS)}; featureCounts skips them.")
+    if not filled:
+        return gff
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, os.path.basename(gff))
+    with open(out, "w") as f:
+        f.writelines(lines)
+    print(f"{gff}: {filled} {feature} features had no {feature_id} attribute; counted with "
+          f"the first of {', '.join(GFF_ID_FALLBACKS)} they have (copy: {out}).")
+    return out

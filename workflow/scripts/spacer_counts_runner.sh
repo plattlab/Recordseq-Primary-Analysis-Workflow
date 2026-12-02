@@ -21,6 +21,9 @@ write_status() {
 
 if [ ! -s "$ALL_FASTA" ]; then
   { echo "[spacer_counts] all.fasta missing or empty: $ALL_FASTA"; } >>"$LOG" 2>&1 || true
+  # Write a header-only table: the rule's output must exist, otherwise this
+  # sample fails and, through spacer_counts_merge, blocks every alignment.
+  printf 'spacer\tsample\tn_reads\tn_umis\n' | gzip -c >"$OUT_TSV"
   write_status "input_missing" "soft" "all.fasta missing or empty"
   exit 0
 fi
@@ -35,9 +38,9 @@ fi
     ${UMI_FASTA:+--umi-fasta "$UMI_FASTA"} \
     --sample "$SAMPLE" \
     --out-tsv "$OUT_TSV"
-} >>"$LOG" 2>&1 || true
+} >>"$LOG" 2>&1 || rc=$?
 
-if [ -e "$OUT_TSV" ]; then
+if [ "${rc:-0}" -eq 0 ] && [ -e "$OUT_TSV" ]; then
   if [ -s "$OUT_TSV" ]; then
     write_status "ok" "" ""
   else
@@ -46,9 +49,10 @@ if [ -e "$OUT_TSV" ]; then
   exit 0
 fi
 
+rm -f "$OUT_TSV"
 if grep -qiE "permission denied|no space left on device|ioerror|errno" "$LOG"; then
   write_status "io_write_failed" "hard" "filesystem or permissions"
 else
-  write_status "tool_error" "hard" "count script exited without outputs"
+  write_status "tool_error" "hard" "count script exited with code ${rc:-0} (see log)"
 fi
 exit 1

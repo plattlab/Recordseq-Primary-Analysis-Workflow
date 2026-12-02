@@ -9,13 +9,18 @@ from collections import defaultdict
 import csv
 import fnmatch
 from snakemake.utils import min_version
-from scripts.utilities import merge_lanes, create_paths
+from scripts.utilities import find_lane_groups, create_paths, on_off as _on_off
 import shlex
 min_version("6.0")
 
 # Globals ---------------------------------------------------------------------
 
 configfile: "config/config.yaml"
+
+# On/off switches accept "on"/"off" and YAML booleans (unquoted on/off/true/false
+# are read as True/False); anything else is an error instead of a silent default.
+def on_off(key, default=None):
+    return _on_off(config[key] if default is None else config.get(key, default), key)
 
 # initialize global values from config file
 EXPERIMENT = config["experimentfolder"]
@@ -30,19 +35,19 @@ DR2 = config["dr2"]
 DRFULL = config["drfull"]
 LBC = config["librarybarcode"]
 UMI_L = int(config["umilength"])
-USE_UMI = (config.get("umi", "off") == "on")
+UMI = on_off("umi", "off")
+USE_UMI = UMI == "on"
 PLASMID = config["plasmid"]
-SKIP_DEDUP = bool(config.get("skip_deduplication", False))
-COUNT_SPACERS = config.get("count_spacer_occurence", "off")
-UMI = config["umi"]
-INFOFILE = config["infofile"]
-MERGE = config["mergelanes"]
+SKIP_DEDUP = on_off("skip_deduplication", False) == "on"  # bool("false") was True
+COUNT_SPACERS = on_off("count_spacer_occurence", "off")
+INFOFILE = on_off("infofile")
+MERGE = on_off("mergelanes")
 LANE_PATTERN = config.get("lane_pattern", "_LX")
-TU = config["tu"]
+TU = on_off("tu")
 TU_version = config["tu_version"]
-MULTI_SPACER_REQUIRE_LBC = config["multi_spacer_require_LBC"]
+MULTI_SPACER_REQUIRE_LBC = on_off("multi_spacer_require_LBC")
 MAX_EXPECTED_SPACERS_PER_READ = int(config["max_expected_spacers_per_read"])
-DEBUG = config["debug"]
+DEBUG = on_off("debug")
 GENOMEFEATURE = config["genomefeature"]
 PLASMIDFEATURE = config["plasmidfeature"]
 GENOMEFEATUREID = config["genomefeatureid"]
@@ -50,12 +55,22 @@ PLASMIDFEATUREID = config["plasmidfeatureid"]
 THRESHOLDS = config.get("thresholds", {})                            
 MIN_RAW_READS = int(THRESHOLDS.get("min_raw_reads", 1000))             
 
-# merge sequencing lanes per sample if requested (time consuming)
-if "on" in MERGE:
-    merge_lanes(DATAPATH, LANE_PATTERN)
+# Per-lane FASTQs of one sample are merged by rule merge_lanes into
+# intermediates/mergedFastqs. Files in datafolder are only read, never changed.
+LANE_GROUPS = find_lane_groups(DATAPATH, LANE_PATTERN) if MERGE == "on" else {}
+LANE_FILES = {os.path.basename(f) for files in LANE_GROUPS.values() for f in files}
 
 # get sample names
-SAMPLES, = glob_wildcards(DATAPATH + "/{sample}.fastq.gz")
+SAMPLES = sorted(
+    {s for s in glob_wildcards(DATAPATH + "/{sample}.fastq.gz").sample
+     if s + ".fastq.gz" not in LANE_FILES}
+    | set(LANE_GROUPS)
+)
+
+def raw_fastq(wildcards):
+    if wildcards.sample in LANE_GROUPS:
+        return f"{EXPERIMENT}/intermediates/mergedFastqs/{wildcards.sample}.fastq.gz"
+    return f"{DATAPATH}/{wildcards.sample}.fastq.gz"
 
 # generate output directories and statistics files
 create_paths(EXPERIMENT, UMI)
@@ -74,11 +89,10 @@ SPACER_COUNT_MERGED = (
 
 # Rules -----------------------------------------------------------------------
 
-localrules: all
+localrules: all, sample_list
 
 rule all:
     input:
-        expand(DATAPATH + "/{sample}.fastq.gz", sample=SAMPLES),
         expand(EXPERIMENT + "/intermediates/trimmedFastqs/{sample}.fastq.gz", sample=SAMPLES),
         expand(EXPERIMENT + "/intermediates/fastas/{sample}.fasta", sample=SAMPLES),
         expand(EXPERIMENT + "/outputs/spacers/{sample}.all.fasta", sample=SAMPLES),
@@ -88,11 +102,26 @@ rule all:
         expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES),
         EXPERIMENT + "/outputs/countsMatrices/genomeCounts.txt",
 
+# merge per-lane FASTQs of a sample (gzip members can be concatenated as they are)
+
+rule merge_lanes:
+    input:
+        lambda w: LANE_GROUPS[w.sample]
+    output:
+        EXPERIMENT + "/intermediates/mergedFastqs/{sample}.fastq.gz"
+    log:
+        EXPERIMENT + "/slurm/{sample}.merge_lanes.log"
+    resources:
+        mem_mb_per_cpu=1000,
+        runtime=120
+    shell:
+        "cat {input:q} > {output:q} 2> {log:q}"
+
 # Run fastqc and trimmomatic
 
 rule run_fastqc_trimmomatic:
     input:
-        DATAPATH + "/{sample}.fastq.gz"
+        raw_fastq
     output:
         EXPERIMENT + "/intermediates/trimmedFastqs/{sample}.fastq.gz",
     threads: 4
@@ -280,8 +309,8 @@ rule spacer_counts_merge:
     log:
         EXPERIMENT + "/slurm/_aggregate.spacerCountsMerge.log"
     resources:
-        mem_mb_per_cpu = 2000,
-        runtime = 15
+        mem_mb_per_cpu = 32768,  # one CPU, so this is all its memory
+        runtime = 1440
     conda:
         "envs/spacerExtractor.yml"
     envmodules:
@@ -296,6 +325,18 @@ rule spacer_counts_merge:
           "{EXPERIMENT}/status/_aggregate/spacer_counts_merge.tsv" \
           {input}
         '''
+
+# list this run's samples for featureCounts (a file, so the list is not limited
+# by the length of a shell command); re-written when the sample set changes
+
+rule sample_list:
+    output:
+        EXPERIMENT + "/intermediates/samples.txt"
+    params:
+        samples = SAMPLES
+    run:
+        with open(output[0], "w") as fh:
+            fh.write("".join(s + "\n" for s in params.samples))
 
 # ensure that all files needed for bowtie alignment are present and prepare indices if needed
 
@@ -414,7 +455,8 @@ rule bowtie_alignment:
 if USE_UMI:
     rule featurecounts:
         input:
-            bams = expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES)
+            bams = expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES),
+            samples = EXPERIMENT + "/intermediates/samples.txt"
         output:
             counts = EXPERIMENT + "/outputs/countsMatrices/genomeCounts.txt",
             umi_counts = EXPERIMENT + "/outputs_umi/countsMatrices/genomeCounts.txt"
@@ -454,6 +496,7 @@ if USE_UMI:
               --plasmidFeature "{PLASMIDFEATURE}" \
               --genomeFeatureID "{GENOMEFEATUREID}" \
               --plasmidFeatureID "{PLASMIDFEATUREID}" \
+              --samplesFile "{input.samples}" \
               > "{log}" 2>&1
             fc_exit=$?
             set -e
@@ -485,7 +528,8 @@ if USE_UMI:
 else:
     rule featurecounts:
         input:
-            bams = expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES)
+            bams = expand(EXPERIMENT + "/outputs/alignments/genomeBams/{sample}.bam", sample=SAMPLES),
+            samples = EXPERIMENT + "/intermediates/samples.txt"
         output:
             counts = EXPERIMENT + "/outputs/countsMatrices/genomeCounts.txt"
         params:
@@ -524,6 +568,7 @@ else:
               --plasmidFeature "{PLASMIDFEATURE}" \
               --genomeFeatureID "{GENOMEFEATUREID}" \
               --plasmidFeatureID "{PLASMIDFEATUREID}" \
+              --samplesFile "{input.samples}" \
               > "{log}" 2>&1
             fc_exit=$?
             set -e

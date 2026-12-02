@@ -30,9 +30,9 @@ fi
   python "$SCRIPT_DIR/merge_spacer_counts.py" \
     --in "${INPUTS[@]}" \
     --out-global "$OUT_TSV"
-} >>"$LOG" 2>&1 || true
+} >>"$LOG" 2>&1 || rc=$?
 
-if [ -e "$OUT_TSV" ]; then
+if [ "${rc:-0}" -eq 0 ] && [ -e "$OUT_TSV" ]; then
   if [ -s "$OUT_TSV" ]; then
     write_status "ok" "" ""
   else
@@ -41,9 +41,10 @@ if [ -e "$OUT_TSV" ]; then
   exit 0
 fi
 
+rm -f "$OUT_TSV"
 if grep -qiE "permission denied|no space left on device|ioerror|errno" "$LOG"; then
   write_status "io_write_failed" "hard" "filesystem or permissions"
 else
-  write_status "tool_error" "hard" "merge exited without outputs"
+  write_status "tool_error" "hard" "merge exited with code ${rc:-0} (see log)"
 fi
 exit 1

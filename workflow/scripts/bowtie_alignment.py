@@ -5,8 +5,15 @@
 # Used in rule: bowtie_alignment
 
 import os
+import shutil
 import argparse
-from utilities import find_plasmid_reference, SE_reads_rmdup, execute_command
+from utilities import (
+    find_plasmid_reference,
+    SE_reads_rmdup,
+    execute_command,
+    split_bam_by_reference,
+    bam_to_fasta,
+)
 
 
 def truthy(x: str) -> bool:
@@ -132,65 +139,40 @@ execute_command(
     f"samtools index {experiment}/outputs/alignments/mergedBams/{sample}.bam"
 )
 
-for gnm in genomes:
-    execute_command(
-        f"samtools view {experiment}/outputs/alignments/mergedBams/{sample}.bam {gnm} -b "
-        f"> {experiment}/outputs/alignments/genomeBams/{sample}.{gnm}.bam"
-    )
-
-execute_command(
-    f"samtools merge -o {experiment}/outputs/alignments/genomeBams/{sample}.bam "
-    f" {experiment}/outputs/alignments/genomeBams/{sample}.*.bam"
+split_bam_by_reference(
+    f"{experiment}/outputs/alignments/mergedBams/{sample}.bam",
+    genomes,
+    f"{experiment}/outputs/alignments/genomeBams/{sample}.bam",
+    f"{experiment}/outputs/alignments/genomeBams/{sample}",
 )
-execute_command(f"rm {experiment}/outputs/alignments/genomeBams/{sample}.*.bam")
 
 if plasmid:
-    for pls in plasmids:
-        execute_command(
-            f"samtools view {experiment}/outputs/alignments/mergedBams/{sample}.bam {pls} -b "
-            f">> {experiment}/outputs/alignments/plasmidBams/{sample}.{pls}.bam"
-        )
-    execute_command(
-        f"samtools merge -o {experiment}/outputs/alignments/plasmidBams/{sample}.bam "
-        f" {experiment}/outputs/alignments/plasmidBams/{sample}.*.bam"
+    split_bam_by_reference(
+        f"{experiment}/outputs/alignments/mergedBams/{sample}.bam",
+        plasmids,
+        f"{experiment}/outputs/alignments/plasmidBams/{sample}.bam",
+        f"{experiment}/outputs/alignments/plasmidBams/{sample}",
     )
-    execute_command(f"rm {experiment}/outputs/alignments/plasmidBams/{sample}.*.bam")
 
     execute_command(
         f"samtools index {experiment}/outputs/alignments/plasmidBams/{sample}.bam"
     )
 
-    execute_command(
-        f"samtools fasta {experiment}/outputs/alignments/plasmidBams/{sample}.bam "
-        f"-0 {experiment}/outputs/alignments/plasmidFastas/{sample}.fasta"
+    plasmidCounts = bam_to_fasta(
+        f"{experiment}/outputs/alignments/plasmidBams/{sample}.bam",
+        f"{experiment}/outputs/alignments/plasmidFastas/{sample}.fasta",
     )
 
 execute_command(
     f"samtools index {experiment}/outputs/alignments/genomeBams/{sample}.bam"
 )
 
-execute_command(
-    f"samtools fasta {experiment}/outputs/alignments/genomeBams/{sample}.bam "
-    f"-0 {experiment}/outputs/alignments/genomeFastas/{sample}.fasta"
+genomeCounts = bam_to_fasta(
+    f"{experiment}/outputs/alignments/genomeBams/{sample}.bam",
+    f"{experiment}/outputs/alignments/genomeFastas/{sample}.fasta",
 )
-
-genomeFastaFile = experiment + "/outputs/alignments/genomeFastas/" + sample + ".fasta"
-genomeCounts = 0
-f = open(genomeFastaFile)
-for line in f:
-    if line.startswith(">"):
-        genomeCounts += 1
-f.close()
-plasmidCounts = 0
-if plasmid:
-    plasmidFastaFile = (
-        experiment + "/outputs/alignments/plasmidFastas/" + sample + ".fasta"
-    )
-    f = open(plasmidFastaFile)
-    for line in f:
-        if line.startswith(">"):
-            plasmidCounts += 1
-    f.close()
+if not plasmid:
+    plasmidCounts = 0
 printCounts = (
     "printf "
     + str(sample)
@@ -207,10 +189,14 @@ os.system(printCounts)
 if umi == "on":
     ensure_umi_dirs(experiment)
 
-    if any("umi" in s for s in os.listdir(experiment + "/outputs/spacers")):
-        execute_command(
-            f"mv {experiment}/outputs/spacers/*umi* {experiment}/outputs_umi/spacers/"
-        )
+    # Copy only this sample's UMI files. Moving outputs/spacers/*umi* (as
+    # before) raced with the other samples' jobs, took their files and the
+    # shared umiStats.txt, and removed the extractor's declared output, so
+    # the next run re-extracted every sample.
+    for suffix in (".umi.fasta", ".umi.info.txt"):
+        src = f"{experiment}/outputs/spacers/{sample}{suffix}"
+        if os.path.exists(src):
+            shutil.copyfile(src, f"{experiment}/outputs_umi/spacers/{sample}{suffix}")
     if plasmid:
         execute_command(
             f"bowtie2 -p {threads} --local -D 20 -R 3 -N 1 -L 20 "
@@ -253,63 +239,40 @@ if umi == "on":
         f"samtools index {experiment}/outputs_umi/alignments/mergedBams/{sample}.bam"
     )
 
-    for gnm in genomes:
-        execute_command(
-            f"samtools view {experiment}/outputs_umi/alignments/mergedBams/{sample}.bam "
-            f"{gnm} -b > {experiment}/outputs_umi/alignments/genomeBams/{sample}.{gnm}.bam"
-        )
-
-    execute_command(
-        f"samtools merge -o {experiment}/outputs_umi/alignments/genomeBams/{sample}.bam "
-        f" {experiment}/outputs_umi/alignments/genomeBams/{sample}.*.bam"
+    split_bam_by_reference(
+        f"{experiment}/outputs_umi/alignments/mergedBams/{sample}.bam",
+        genomes,
+        f"{experiment}/outputs_umi/alignments/genomeBams/{sample}.bam",
+        f"{experiment}/outputs_umi/alignments/genomeBams/{sample}",
     )
-    execute_command(f"rm {experiment}/outputs_umi/alignments/genomeBams/{sample}.*.bam")
 
     if plasmid:
-        for pls in plasmids:
-            execute_command(
-                f"samtools view {experiment}/outputs_umi/alignments/mergedBams/{sample}.bam "
-                f"{pls} -b > {experiment}/outputs_umi/alignments/plasmidBams/{sample}.{pls}.bam"
-            )
-        execute_command(
-            f"samtools merge -o {experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam "
-            f" {experiment}/outputs_umi/alignments/plasmidBams/{sample}.*.bam"
-        )
-        execute_command(
-            f"rm {experiment}/outputs_umi/alignments/plasmidBams/{sample}.*.bam"
+        split_bam_by_reference(
+            f"{experiment}/outputs_umi/alignments/mergedBams/{sample}.bam",
+            plasmids,
+            f"{experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam",
+            f"{experiment}/outputs_umi/alignments/plasmidBams/{sample}",
         )
 
         execute_command(
             f"samtools index {experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam"
         )
 
-        execute_command(
-            f"samtools fasta {experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam "
-            f"-0 {experiment}/outputs_umi/alignments/plasmidFastas/{sample}.fasta"
+        plasmidCounts = bam_to_fasta(
+            f"{experiment}/outputs_umi/alignments/plasmidBams/{sample}.bam",
+            f"{experiment}/outputs_umi/alignments/plasmidFastas/{sample}.fasta",
         )
 
     execute_command(
         f"samtools index {experiment}/outputs_umi/alignments/genomeBams/{sample}.bam"
     )
 
-    execute_command(
-        f"samtools fasta {experiment}/outputs_umi/alignments/genomeBams/{sample}.bam "
-        f"-0 {experiment}/outputs_umi/alignments/genomeFastas/{sample}.fasta"
+    genomeCounts = bam_to_fasta(
+        f"{experiment}/outputs_umi/alignments/genomeBams/{sample}.bam",
+        f"{experiment}/outputs_umi/alignments/genomeFastas/{sample}.fasta",
     )
-
-    genomeFastaFile = (
-        experiment + "/outputs_umi/alignments/genomeFastas/" + sample + ".fasta"
-    )
-    with open(genomeFastaFile) as f:
-        genomeCounts = sum(1 for line in f if line.startswith(">"))
-
-    plasmidCounts = 0
-    if plasmid:
-        plasmidFastaFile = (
-            experiment + "/outputs_umi/alignments/plasmidFastas/" + sample + ".fasta"
-        )
-        with open(plasmidFastaFile) as f:
-            plasmidCounts = sum(1 for line in f if line.startswith(">"))
+    if not plasmid:
+        plasmidCounts = 0
 
     printCounts = f"printf '{sample}\t{genomeCounts}\t{plasmidCounts}\n' >> {experiment}/outputs_umi/countsMatrices/totalCounts.txt"
     os.system(printCounts)

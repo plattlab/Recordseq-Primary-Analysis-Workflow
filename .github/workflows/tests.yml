@@ -1,0 +1,66 @@
+# Runs on every push and pull request:
+#  - unit tests (tests/unit): seconds
+#  - the whole pipeline on the simulated reads in .test/, with UMIs off and on,
+#    checked against the simulation truth (tests/e2e): ~10 min with a cold
+#    conda cache, ~3 min with a warm one
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq seqtk samtools
+          python -m pip install --quiet pytest==8.3.3 pywfa==0.5.1
+      - name: Run unit tests
+        run: python -m pytest -q tests/unit
+
+  e2e:
+    name: Pipeline on simulated reads
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          environment-file: .test/environment.yml
+          activate-environment: recordseq-test
+          conda-remove-defaults: "true"
+      # pywfa is compiled with -march=native when its env is built, so a cached
+      # env is only reused on the same CPU model (runners vary).
+      - name: CPU model
+        id: cpu
+        run: echo "model=$(grep -m1 'model name' /proc/cpuinfo | md5sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/recordseq-conda-envs
+          key: envs-${{ runner.os }}-${{ steps.cpu.outputs.model }}-${{ hashFiles('workflow/envs/*.yml') }}
+      - name: Run the pipeline and check its outputs
+        run: .test/run_e2e.sh "$RUNNER_TEMP/e2e" --use-conda --conda-frontend conda --conda-prefix ~/recordseq-conda-envs
+      - name: Keep the logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-logs
+          path: |
+            ${{ runner.temp }}/e2e/*/out/slurm
+            ${{ runner.temp }}/e2e/*/out/status
+          if-no-files-found: ignore

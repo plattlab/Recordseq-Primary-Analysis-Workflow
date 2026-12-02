@@ -63,10 +63,27 @@ def read_text(p: Path) -> str:
         return ""
 
 
+def run_samples(exp: Path) -> set[str] | None:
+    """
+    The samples of the run, from intermediates/samples.txt (written by the
+    Snakefile's sample_list rule): the names after lane merging, wherever
+    datafolder is. None if the file is missing (a run that stopped before
+    writing it, or one made with an older version of the workflow).
+    """
+    p = exp / "intermediates" / "samples.txt"
+    if not p.exists():
+        return None
+    return {l.strip() for l in read_text(p).splitlines() if l.strip()}
+
+
 def current_samples_from_fastqs(exp: Path) -> set[str]:
     """
-    Identifies sample names from FASTQ files in the experiment directory.
+    The samples of the run: intermediates/samples.txt if present, otherwise
+    the FASTQ files in <experimentfolder>/fastqs.
     """
+    listed = run_samples(exp)
+    if listed is not None:
+        return listed
     fq_dir = exp / "fastqs"
     if not fq_dir.exists():
         return set()
@@ -97,11 +114,16 @@ def _yaml_value(path: Path, key: str) -> str | None:
     return None
 
 
-def _collect_current_samples(repo_root: Path) -> set[str]:
+def _collect_current_samples(repo_root: Path, exp: Path | None = None) -> set[str]:
     """
-    Infer the set of sample basenames from config/config.yaml:datafolder by listing FASTQs.
-    Accept *.fastq.gz / *.fq.gz / *.fastq / *.fq.
+    The samples of the run: intermediates/samples.txt if present (see
+    run_samples), otherwise inferred from config/config.yaml:datafolder by
+    listing FASTQs (*.fastq.gz / *.fq.gz / *.fastq / *.fq).
     """
+    if exp is not None:
+        listed = run_samples(exp)
+        if listed is not None:
+            return listed
     cfg = repo_root / "config" / "config.yaml"
     datafolder = _yaml_value(cfg, "datafolder")
     if not datafolder:
@@ -353,7 +375,7 @@ def _extract_rule_sample_from_path(p: Path, exp_slurm: Path) -> tuple[str, str]:
 def collect_system_rows(exp: Path, allowed_samples: set[str]) -> list[dict]:
     """
     Scan SLURM logs and produce at most one row per (sample, rule) using the *newest* log.
-    Only consider logs where 'sample' ∈ allowed_samples (derived from datafolder),
+    Only consider logs where 'sample' ∈ allowed_samples (the run's samples),
     unless the sample is 'ALL_SAMPLES' and the rule is GLOBAL (e.g., legacy layout).
     Suppress stale errors if a newer OK/soft TSV exists for that (sample, rule).
     """
@@ -752,7 +774,7 @@ def main():
 
     rows += collect_master_rows(repo_root)
 
-    allowed_samples = _collect_current_samples(repo_root)
+    allowed_samples = _collect_current_samples(repo_root, exp)
     system_rows = collect_system_rows(exp, allowed_samples)
 
     rows = [r for r in rows if is_current_sample_row(r)]

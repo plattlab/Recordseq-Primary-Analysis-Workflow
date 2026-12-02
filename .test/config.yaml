@@ -1,0 +1,38 @@
+# Config of the end-to-end test (.test/run_e2e.sh), UMI off.
+# genomepath, experimentfolder and datafolder are set by run_e2e.sh.
+# Some values are written the way that used to break the pipeline:
+#   umi / multi_spacer_require_LBC unquoted (YAML booleans),
+#   skip_deduplication quoted ("false" used to mean True),
+#   min_read_length not a multiple of 10 (used to raise a KeyError).
+genome: 'U00096.3'
+genomepath: 'SET_BY_RUN_E2E'
+experimentfolder: 'SET_BY_RUN_E2E'
+datafolder: 'SET_BY_RUN_E2E'
+plasmid: 'pFS_0453'
+
+genomefeature: 'gene'
+genomefeatureid: 'gene'
+plasmidfeature: 'gene'
+plasmidfeatureid: 'gene'
+
+min_read_length: 25
+max_read_length: 180
+dr1: 'GAATTGAAAC'
+dr2: 'GTCGTACTTT'
+drfull: 'GTCGTACTTTACCTAAAAGGAATTGAAAC'
+librarybarcode: 'auto'
+umi: off
+umilength: "10"
+max_expected_spacers_per_read: 2
+
+thresholds:
+  min_raw_reads: 10
+skip_deduplication: "false"
+count_spacer_occurence: "on"
+infofile: "on"
+mergelanes: "on"
+lane_pattern: "_LX"
+multi_spacer_require_LBC: off
+tu: "on"
+tu_version: "V2"
+debug: "on"

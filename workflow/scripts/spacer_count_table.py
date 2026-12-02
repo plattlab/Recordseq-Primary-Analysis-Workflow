@@ -98,10 +98,6 @@ def detect_extractor_mode_from_all_header(header: str):
     """
     if "_doubleAcquisitions_" in header:
         return "legacy"
-    if "_sequence_" in header:
-        return "general"
-    if "_sequence_" in header:
-        return "general"
     return "general"
 
 
@@ -138,8 +134,6 @@ def main():
     args = parse_args()
     sample = args.sample or os.path.basename(args.all_fasta).split(".all.fasta")[0]
 
-    sample = args.sample or os.path.basename(args.all_fasta).split(".all.fasta")[0]
-
     mode = "general"
     first_header = None
     for h, _ in fasta_iter(args.all_fasta):
@@ -149,8 +143,6 @@ def main():
         with open_maybe_gzip(args.out_tsv, "wt") as outfh:
             outfh.write("spacer\tsample\tn_reads\tn_umis\n")
         return
-    mode = detect_extractor_mode_from_all_header(first_header)
-
     mode = detect_extractor_mode_from_all_header(first_header)
 
     keep_all = (
@@ -165,9 +157,6 @@ def main():
         if keep_all(header):
             read_counts[seq] += 1
 
-        if keep_all(header):
-            read_counts[seq] += 1
-
     umi_counts = defaultdict(int)
     has_umi_data = False
 
@@ -177,9 +166,6 @@ def main():
         and os.path.getsize(args.umi_fasta) > 0
     ):
         has_umi_data = True
-        for header, seq in fasta_iter(args.umi_fasta):
-            if not seq:
-                continue
         for header, seq in fasta_iter(args.umi_fasta):
             if not seq:
                 continue
